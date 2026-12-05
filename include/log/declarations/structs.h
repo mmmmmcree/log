@@ -88,7 +88,7 @@ struct ColorStyle
 
 using Palette = std::vector<Rgb>;
 
-// Mirrors lcf::async::StorageRequirements for exact PMR buffer sizing.
+// Backing buffer size and alignment requirements for fixed PMR allocation.
 struct StorageRequirements
 {
     template <typename Value>
@@ -112,7 +112,7 @@ struct StorageRequirements
 constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept
 { return left += right; }
 
-// Mirrors lcf::async::StepReport for cooperative host / service driving.
+// Result of a single cooperative drive or drain step.
 class StepReport
 {
 public:

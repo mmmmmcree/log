@@ -13,7 +13,7 @@
 
 namespace {
 
-// Minimal app-owned wakeup primitive satisfying lcf::log::wakeable_c (mirrors lcf::async wakeable).
+// Minimal app-owned wakeup primitive satisfying lcf::log::wakeable_c.
 class AppLogWakeSignal
 {
 public:
@@ -44,7 +44,7 @@ int main()
     std::vector<std::byte> fixed_storage;
     std::optional<std::pmr::monotonic_buffer_resource> fixed_pool;
 
-    // Ensure graceful stop & drain on scope exit (analogous to lcf::async::ContextGuard).
+    // Ensure graceful stop & drain on scope exit.
     llog::LogGuard guard;
 
     // -------------------------------------------------------------------------
@@ -129,7 +129,7 @@ int main()
         return 1;
     }
 
-    // App owns its own I/O thread (or in a full app, an lcf::async EventContext/Service drives it).
+    // App owns its own I/O thread (or drives queued consumption from its own event loop).
     std::thread io_thread {[&wake_signal]() noexcept {
         while (not llog::is_stopped()) {
             const llog::StepReport report = llog::drive_batch(16);

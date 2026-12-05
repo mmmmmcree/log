@@ -21,7 +21,7 @@ void run_worker_pipeline()
 {
     namespace llog = lcf::log;
 
-    // Demonstrates NTTP style tags on standard spdlog-like API (solid colors + gradients).
+    // Demonstrates NTTP style tags on core logging API (solid colors + gradients).
     llog::trace<llog::rainbow>("trace<rainbow>: worker pipeline bootstrap (slot={})", 0);
     llog::info<llog::green>("info<green>: predefined solid green output - worker_module.cpp");
     llog::info<0x3eb498>("info<0x3eb498>: compile-time hex solid color output (0x3eb498)");

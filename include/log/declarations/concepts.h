@@ -7,7 +7,7 @@
 LCF_LOG_EXPORT
 namespace lcf::log {
 
-// Mirrors lcf::async::notify::wakeable_c so any async EventContext / notifier plugs in directly.
+// Concept for any user-provided wake target notified by queued logging.
 template <typename Wakeable>
 concept wakeable_c = requires(Wakeable & wakeable) {
     { wakeable.wake() } noexcept -> std::same_as<void>;

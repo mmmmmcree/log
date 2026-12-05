@@ -6,7 +6,7 @@
 LCF_LOG_EXPORT
 namespace lcf::log {
 
-// RAII lifecycle guard (analogous to lcf::async::ContextGuard) that stops and drains on scope exit.
+// RAII lifecycle guard that stops and drains the global logger on scope exit.
 class LogGuard
 {
 public:

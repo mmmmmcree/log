@@ -38,7 +38,7 @@ LCF_LOG_API std::shared_ptr<ConsoleSink> default_console_sink();
 LCF_LOG_API void set_level(Level level) noexcept;
 LCF_LOG_API void flush() noexcept;
 
-// External-thread / async-service driver hooks for the global logger.
+// External-thread / event-loop driver hooks for the global logger.
 LCF_LOG_API StepReport drive_one() noexcept;
 LCF_LOG_API StepReport drive_batch(std::size_t max_count) noexcept;
 LCF_LOG_API StepReport drain_all() noexcept;

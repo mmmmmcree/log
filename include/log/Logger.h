@@ -51,7 +51,7 @@ public:
     LCF_LOG_API void clearSinks();
     LCF_LOG_API void flush() noexcept;
 
-    // External-thread / async-service driving interface (Logger never owns or spawns threads).
+    // External-thread / event-loop driving interface (Logger never owns or spawns threads).
     LCF_LOG_API void setWakeTarget(AnyWakeableRef wake_target) noexcept;
     template <wakeable_c Target>
     requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
