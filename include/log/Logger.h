@@ -1,12 +1,13 @@
 #pragma once
 
+#include <log/AnyWakeableRef.h>
+#include <log/Sink.h>
 #include <log/config/macros.h>
 #include <log/declarations/concepts.h>
 #include <log/declarations/enums.h>
 #include <log/declarations/structs.h>
 #include <log/export.h>
 #include <log/options.h>
-#include <log/sink.h>
 
 #include <array>
 #include <cstddef>

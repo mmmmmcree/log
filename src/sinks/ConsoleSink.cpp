@@ -1,4 +1,4 @@
-#include <log/sink.h>
+#include <log/Sink.h>
 
 #include "internal/runtime_config.h"
 #include "platform/platform.h"
@@ -10,24 +10,6 @@
 #include <utility>
 
 namespace lcf::log {
-
-Sink::~Sink() = default;
-
-void Sink::setLevel(Level level) noexcept
-{
-    m_min_level.store(static_cast<std::uint8_t>(level), std::memory_order_relaxed);
-}
-
-Level Sink::getLevel() const noexcept
-{
-    return static_cast<Level>(m_min_level.load(std::memory_order_relaxed));
-}
-
-bool Sink::shouldLog(Level level) const noexcept
-{
-    const Level min_level = this->getLevel();
-    return level >= min_level and min_level != Level::eOff;
-}
 
 namespace {
 
@@ -137,24 +119,6 @@ private:
     std::atomic<bool> m_color_enabled {false};
 };
 
-class CallbackSinkImpl final : public Sink
-{
-public:
-    explicit CallbackSinkImpl(std::function<void(const Record &)> callback) :
-        m_callback(std::move(callback)) {}
-public:
-    void write(const Record & record) override
-    {
-        if (not this->shouldLog(record.m_level) or not m_callback) { return; }
-        std::scoped_lock lock {m_mutex};
-        m_callback(record);
-    }
-    void flush() override {}
-private:
-    std::mutex m_mutex;
-    std::function<void(const Record &)> m_callback;
-};
-
 } // namespace
 
 namespace details {
@@ -193,15 +157,6 @@ std::shared_ptr<ConsoleSink> make_console_sink(
     auto & resource = resource_p ? *resource_p : *std::pmr::get_default_resource();
     return details::make_console_sink_pmr(
         std::move(options), details::k_default_sink_message_bytes, details::k_default_sink_line_bytes, resource);
-}
-
-std::shared_ptr<Sink> make_callback_sink(
-    std::function<void(const Record &)> callback,
-    std::pmr::memory_resource * resource_p)
-{
-    auto & resource = resource_p ? *resource_p : *std::pmr::get_default_resource();
-    std::pmr::polymorphic_allocator<CallbackSinkImpl> alloc {&resource};
-    return std::allocate_shared<CallbackSinkImpl>(alloc, std::move(callback));
 }
 
 } // namespace lcf::log

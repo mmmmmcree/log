@@ -11,11 +11,12 @@ file(GLOB_RECURSE lib_headers CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/include/${lib_name}/*.h")
 set(lib_sources
     src/log.cpp
-    src/color.cpp
-    src/format_record.cpp
-    src/logger.cpp
-    src/sinks/console_sink.cpp
-    src/sinks/file_sink.cpp
+    src/Logger.cpp
+    src/sinks/Sink.cpp
+    src/sinks/ConsoleSink.cpp
+    src/sinks/FileSink.cpp
+    src/utils/ansi_color.cpp
+    src/utils/format_record.cpp
 )
 if(WIN32)
     list(APPEND lib_sources src/platform/platform_win32.cpp)

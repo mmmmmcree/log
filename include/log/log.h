@@ -1,17 +1,20 @@
 #pragma once
 
-#include <log/color.h>
+#include <log/AnyWakeableRef.h>
+#include <log/LogGuard.h>
+#include <log/Logger.h>
+#include <log/Sink.h>
+#include <log/Theme.h>
 #include <log/config/macros.h>
 #include <log/core/error.h>
 #include <log/declarations/concepts.h>
 #include <log/declarations/enums.h>
 #include <log/declarations/structs.h>
 #include <log/export.h>
-#include <log/format.h>
-#include <log/logger.h>
 #include <log/options.h>
 #include <log/presets.h>
-#include <log/sink.h>
+#include <log/utils/ansi_color.h>
+#include <log/utils/format_record.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -47,18 +50,6 @@ LCF_LOG_API bool has_pending() noexcept;
 LCF_LOG_API bool can_wait() noexcept;
 LCF_LOG_API std::size_t get_pending_count() noexcept;
 LCF_LOG_API std::uint64_t get_dropped_count() noexcept;
-
-// RAII lifecycle guard (analogous to lcf::async::ContextGuard) that stops and drains on scope exit.
-class LogGuard
-{
-public:
-    ~LogGuard() noexcept { shutdown(); }
-    LogGuard() noexcept = default;
-    LogGuard(const LogGuard &) = delete;
-    LogGuard(LogGuard &&) = delete;
-    LogGuard & operator=(const LogGuard &) = delete;
-    LogGuard & operator=(LogGuard &&) = delete;
-};
 
 template <ColorStyle Style = default_style, typename... Args>
 void log(Level level, std::type_identity_t<FormatLocation<Args...>> fl, Args &&... args)

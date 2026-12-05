@@ -1,6 +1,6 @@
 #pragma once
 
-#include <log/color.h>
+#include <log/Theme.h>
 #include <log/config/macros.h>
 #include <log/presets/palettes.h>
 

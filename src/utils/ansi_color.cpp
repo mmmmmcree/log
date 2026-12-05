@@ -1,6 +1,6 @@
-#include <log/color.h>
+#include <log/utils/ansi_color.h>
 
-#include "internal/bounded_writer.h"
+#include "internal/BoundedWriter.h"
 #include "internal/runtime_config.h"
 
 #include <algorithm>

@@ -1,7 +1,7 @@
+#include <log/Logger.h>
 #include <log/core/error.h>
-#include <log/logger.h>
 
-#include "internal/bounded_writer.h"
+#include "internal/BoundedWriter.h"
 #include "internal/runtime_config.h"
 #include "platform/platform.h"
 

@@ -1,5 +1,5 @@
+#include <log/Sink.h>
 #include <log/core/error.h>
-#include <log/sink.h>
 
 #include "internal/runtime_config.h"
 

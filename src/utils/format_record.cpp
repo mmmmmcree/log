@@ -1,6 +1,6 @@
-#include <log/format.h>
+#include <log/utils/format_record.h>
 
-#include "internal/bounded_writer.h"
+#include "internal/BoundedWriter.h"
 #include "internal/runtime_config.h"
 #include "platform/platform.h"
 

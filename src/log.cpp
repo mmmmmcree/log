@@ -82,6 +82,11 @@ GlobalRegistry & global_registry()
 
 } // namespace
 
+LogGuard::~LogGuard() noexcept
+{
+    shutdown();
+}
+
 const std::error_category & error_category() noexcept
 {
     static const LogErrorCategory s_category;

@@ -1,12 +1,12 @@
 #pragma once
 
-#include <log/color.h>
+#include <log/Sink.h>
+#include <log/Theme.h>
 #include <log/declarations/enums.h>
 #include <log/declarations/structs.h>
-#include <log/format.h>
-#include <log/sink.h>
+#include <log/options.h>
 
-#include "bounded_writer.h"
+#include "BoundedWriter.h"
 
 #include <array>
 #include <cstddef>
