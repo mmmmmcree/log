@@ -31,11 +31,7 @@ struct Rgb
 
 constexpr Rgb rgb(std::uint32_t hex) noexcept
 {
-    return Rgb {
-        static_cast<std::uint8_t>((hex >> 16) & 0xFFu),
-        static_cast<std::uint8_t>((hex >> 8) & 0xFFu),
-        static_cast<std::uint8_t>(hex & 0xFFu),
-    };
+    return Rgb {static_cast<std::uint8_t>((hex >> 16) & 0xFFu), static_cast<std::uint8_t>((hex >> 8) & 0xFFu), static_cast<std::uint8_t>(hex & 0xFFu)};
 }
 
 namespace details {
@@ -44,36 +40,34 @@ namespace details {
 void invalid_hex_color_literal();
 void invalid_hex_color_value();
 
+// ASCII bit-hack: '0'-'9' have bit6=0 (low nibble is 0..9); 'A'-'F'/'a'-'f' have bit6=1 (low nibble is 1..6, +9 -> 10..15).
 consteval std::uint8_t parse_hex_nibble(char ch)
 {
-    if (ch >= '0' and ch <= '9') { return static_cast<std::uint8_t>(ch - '0'); }
-    if (ch >= 'a' and ch <= 'f') { return static_cast<std::uint8_t>(10 + (ch - 'a')); }
-    if (ch >= 'A' and ch <= 'F') { return static_cast<std::uint8_t>(10 + (ch - 'A')); }
-    invalid_hex_color_literal();
-    return 0;
+    const auto u = static_cast<unsigned char>(ch);
+    const bool is_hex = static_cast<unsigned char>(u - '0') <= 9u or static_cast<unsigned char>((u | 0x20u) - 'a') <= 5u;
+    if (not is_hex) { invalid_hex_color_literal(); }
+    return static_cast<std::uint8_t>((u & 0x0Fu) + (u >> 6) * 9u);
 }
 
 template <std::size_t N>
 consteval Rgb parse_hex_rgb_literal(const char (&hex_str)[N])
 {
     if (N < 2 or hex_str[N - 1] != '\0') { invalid_hex_color_literal(); }
-    std::size_t start = 0;
-    std::size_t len = N - 1;
-    if (hex_str[0] == '#') {
-        start = 1;
-        --len;
-    }
+    const std::size_t start = hex_str[0] == '#' ? 1u : 0u;
+    const std::size_t len = (N - 1) - start;
     if (len == 6) {
-        const auto r = static_cast<std::uint8_t>((parse_hex_nibble(hex_str[start + 0]) << 4) | parse_hex_nibble(hex_str[start + 1]));
-        const auto g = static_cast<std::uint8_t>((parse_hex_nibble(hex_str[start + 2]) << 4) | parse_hex_nibble(hex_str[start + 3]));
-        const auto b = static_cast<std::uint8_t>((parse_hex_nibble(hex_str[start + 4]) << 4) | parse_hex_nibble(hex_str[start + 5]));
-        return Rgb {r, g, b};
+        return Rgb {
+            static_cast<std::uint8_t>((parse_hex_nibble(hex_str[start + 0]) << 4) | parse_hex_nibble(hex_str[start + 1])),
+            static_cast<std::uint8_t>((parse_hex_nibble(hex_str[start + 2]) << 4) | parse_hex_nibble(hex_str[start + 3])),
+            static_cast<std::uint8_t>((parse_hex_nibble(hex_str[start + 4]) << 4) | parse_hex_nibble(hex_str[start + 5])),
+        };
     }
     if (len == 3) {
-        const auto r = static_cast<std::uint8_t>(parse_hex_nibble(hex_str[start + 0]) * 17u);
-        const auto g = static_cast<std::uint8_t>(parse_hex_nibble(hex_str[start + 1]) * 17u);
-        const auto b = static_cast<std::uint8_t>(parse_hex_nibble(hex_str[start + 2]) * 17u);
-        return Rgb {r, g, b};
+        return Rgb {
+            static_cast<std::uint8_t>(parse_hex_nibble(hex_str[start + 0]) * 17u),
+            static_cast<std::uint8_t>(parse_hex_nibble(hex_str[start + 1]) * 17u),
+            static_cast<std::uint8_t>(parse_hex_nibble(hex_str[start + 2]) * 17u),
+        };
     }
     invalid_hex_color_literal();
     return Rgb {};
@@ -82,9 +76,7 @@ consteval Rgb parse_hex_rgb_literal(const char (&hex_str)[N])
 template <std::integral Int>
 consteval Rgb parse_hex_rgb_int(Int value)
 {
-    if constexpr (std::signed_integral<Int>) {
-        if (value < 0) { invalid_hex_color_value(); }
-    }
+    if constexpr (std::signed_integral<Int>) { if (value < 0) { invalid_hex_color_value(); } }
     const auto u = static_cast<std::uint64_t>(value);
     if (u > 0xFFFFFFu) { invalid_hex_color_value(); }
     return rgb(static_cast<std::uint32_t>(u));
@@ -113,32 +105,19 @@ struct ColorStyle
     std::size_t m_stop_count = 0;
     Rgb m_stops[k_max_stops] {};
 
-    consteval ColorStyle(TextStyle style = TextStyle::eDefault) noexcept :
-        m_style(style) {}
-
-    consteval ColorStyle(Rgb color) noexcept :
-        m_style(TextStyle::eDefault),
-        m_stop_count(1),
-        m_stops {color} {}
+    consteval ColorStyle(TextStyle style = TextStyle::eDefault) noexcept : m_style(style) {}
+    consteval ColorStyle(Rgb color) noexcept : m_style(TextStyle::eDefault), m_stop_count(1), m_stops {color} {}
 
     template <std::integral Int>
     requires (not std::same_as<std::remove_cv_t<Int>, bool>)
-    consteval ColorStyle(Int hex_rgb) :
-        m_style(TextStyle::eDefault),
-        m_stop_count(1),
-        m_stops {details::parse_hex_rgb_int(hex_rgb)} {}
+    consteval ColorStyle(Int hex_rgb) : m_style(TextStyle::eDefault), m_stop_count(1), m_stops {details::parse_hex_rgb_int(hex_rgb)} {}
 
     template <std::size_t N>
-    consteval ColorStyle(const char (&hex_str)[N]) :
-        m_style(TextStyle::eDefault),
-        m_stop_count(1),
-        m_stops {details::parse_hex_rgb_literal(hex_str)} {}
+    consteval ColorStyle(const char (&hex_str)[N]) : m_style(TextStyle::eDefault), m_stop_count(1), m_stops {details::parse_hex_rgb_literal(hex_str)} {}
 
     template <std::size_t N>
     requires (N > 0 and N <= k_max_stops)
-    consteval ColorStyle(const std::array<Rgb, N> & stops) noexcept :
-        m_style(TextStyle::eDefault),
-        m_stop_count(N)
+    consteval ColorStyle(const std::array<Rgb, N> & stops) noexcept : m_style(TextStyle::eDefault), m_stop_count(N)
     {
         for (std::size_t i = 0; i < N; ++i) { m_stops[i] = stops[i]; }
     }
@@ -237,18 +216,13 @@ struct FormatLocation
 
     template <typename S>
     requires std::convertible_to<const S &, std::string_view>
-    consteval FormatLocation(
-        const S & format_str,
-        std::source_location location = std::source_location::current()) :
+    consteval FormatLocation(const S & format_str, std::source_location location = std::source_location::current()) :
         m_format(format_str), m_location(location) {}
 };
 
 // When level L is compiled out (L < k_compiled_min_level), skip capturing source_location
 // while retaining compile-time format string verification.
 template <Level L, typename... Args>
-using ActiveFormatLocation = std::conditional_t<
-    is_compiled_level(L),
-    FormatLocation<Args...>,
-    std::format_string<Args...>>;
+using ActiveFormatLocation = std::conditional_t<is_compiled_level(L), FormatLocation<Args...>, std::format_string<Args...>>;
 
 } // namespace lcf::log

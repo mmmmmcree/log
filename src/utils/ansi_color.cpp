@@ -4,12 +4,84 @@
 #include "internal/runtime_config.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
+#include <utility>
 
 namespace lcf::log {
 
 namespace {
+
+struct Utf8Unit
+{
+    std::string_view m_slice;
+    std::uint32_t m_codepoint = 0;
+    int m_width = 1;
+    std::size_t m_next = 0;
+};
+
+Rgb blend_rgb(Rgb lhs, Rgb rhs, double t) noexcept;
+double wrap_phase_unit(double t, bool ping_pong) noexcept;
+void emit_solid_to_writer(details::BoundedWriter & out, std::string_view utf8_text, Rgb color, bool bold) noexcept;
+void emit_gradient_to_writer(details::BoundedWriter & out, std::string_view utf8_text, std::span<const Rgb> stops, bool bold, double phase_shift, bool wrap) noexcept;
+void emit_solid_to_string(std::string & out, std::string_view utf8_text, Rgb color, bool bold);
+void emit_gradient_to_string(std::string & out, std::string_view utf8_text, std::span<const Rgb> stops, bool bold, double phase_shift, bool wrap);
+
+} // namespace
+
+namespace details {
+
+void append_color_ansi_to(BoundedWriter & out, std::string_view utf8_text, Rgb color, bool bold) noexcept
+{
+    emit_solid_to_writer(out, utf8_text, color, bold);
+}
+
+void append_gradient_ansi_to(BoundedWriter & out, std::string_view utf8_text, std::span<const Rgb> stops, bool bold, double phase_shift, bool wrap) noexcept
+{
+    emit_gradient_to_writer(out, utf8_text, stops, bold, phase_shift, wrap);
+}
+
+} // namespace details
+
+Rgb sample_palette(std::span<const Rgb> stops, double t, bool wrap) noexcept
+{
+    if (stops.empty()) { return Rgb {255, 255, 255}; }
+    if (stops.size() == 1) { return stops[0]; }
+    t = wrap ? wrap_phase_unit(t, not (stops.front() == stops.back())) : std::clamp(t, 0.0, 1.0);
+    const double scaled = t * static_cast<double>(stops.size() - 1);
+    const std::size_t idx = std::min(stops.size() - 2, static_cast<std::size_t>(scaled));
+    return blend_rgb(stops[idx], stops[idx + 1], scaled - static_cast<double>(idx));
+}
+
+std::string apply_color_ansi(std::string_view utf8_text, Rgb color, bool bold)
+{
+    if (utf8_text.empty()) { return {}; }
+    std::string out;
+    out.reserve(utf8_text.size() + 28);
+    emit_solid_to_string(out, utf8_text, color, bold);
+    return out;
+}
+
+std::string apply_gradient_ansi(std::string_view utf8_text, std::span<const Rgb> stops, bool bold, double phase_shift, bool wrap)
+{
+    if (utf8_text.empty()) { return {}; }
+    std::string out;
+    out.reserve(utf8_text.size() * 6 + 32);
+    emit_gradient_to_string(out, utf8_text, stops, bold, phase_shift, wrap);
+    return out;
+}
+
+namespace {
+
+// Math hack for periodic palette sampling:
+//   - t - floor(t) wraps any real t into [0, 1) without branching on sign.
+//   - 1 - |2t - 1| folds [0, 1) into a symmetric triangle wave 0 -> 1 -> 0 for open palettes.
+double wrap_phase_unit(double t, bool ping_pong) noexcept
+{
+    t -= std::floor(t);
+    return ping_pong ? (1.0 - std::abs(2.0 * t - 1.0)) : t;
+}
 
 Rgb blend_rgb(Rgb lhs, Rgb rhs, double t) noexcept
 {
@@ -21,80 +93,56 @@ Rgb blend_rgb(Rgb lhs, Rgb rhs, double t) noexcept
     return Rgb {lerp_ch(lhs.m_r, rhs.m_r), lerp_ch(lhs.m_g, rhs.m_g), lerp_ch(lhs.m_b, rhs.m_b)};
 }
 
-struct Utf8Unit
+// Unsigned wrap-around range check: tests lo <= cp <= hi in a single unsigned comparison.
+constexpr bool in_codepoint_range(std::uint32_t cp, std::uint32_t lo, std::uint32_t hi) noexcept
 {
-    std::string_view m_slice;
-    std::uint32_t m_codepoint = 0;
-    int m_width = 1;
-    std::size_t m_next = 0;
-};
+    return (cp - lo) <= (hi - lo);
+}
 
 bool is_wide_codepoint(std::uint32_t cp) noexcept
 {
-    return (cp >= 0x1100u and cp <= 0x115Fu)
-        or (cp >= 0x2E80u and cp <= 0x303Fu)
-        or (cp >= 0x3040u and cp <= 0x33FFu)
-        or (cp >= 0x3400u and cp <= 0x4DBFu)
-        or (cp >= 0x4E00u and cp <= 0xA4CFu)
-        or (cp >= 0xAC00u and cp <= 0xD7AFu)
-        or (cp >= 0xF900u and cp <= 0xFAFFu)
-        or (cp >= 0xFE10u and cp <= 0xFE6Fu)
-        or (cp >= 0xFF01u and cp <= 0xFF60u)
-        or (cp >= 0xFFE0u and cp <= 0xFFE6u)
-        or (cp >= 0x1F300u and cp <= 0x1FAFFu);
+    if (cp < 0x1100u) { return false; }
+    constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 9> k_wide_ranges {{
+        {0x1100u, 0x115Fu}, {0x2E80u, 0x4DBFu}, {0x4E00u, 0xA4CFu},
+        {0xAC00u, 0xD7AFu}, {0xF900u, 0xFAFFu}, {0xFE10u, 0xFE6Fu},
+        {0xFF01u, 0xFF60u}, {0xFFE0u, 0xFFE6u}, {0x1F300u, 0x1FAFFu},
+    }};
+    for (const auto & [lo, hi] : k_wide_ranges) {
+        if (in_codepoint_range(cp, lo, hi)) { return true; }
+    }
+    return false;
 }
 
 bool is_zero_width_codepoint(std::uint32_t cp) noexcept
 {
-    return (cp >= 0x0300u and cp <= 0x036Fu)
-        or (cp >= 0xFE00u and cp <= 0xFE0Fu)
-        or cp == 0x200Du;
+    return in_codepoint_range(cp, 0x0300u, 0x036Fu) or in_codepoint_range(cp, 0xFE00u, 0xFE0Fu) or cp == 0x200Du;
 }
 
 Utf8Unit next_utf8_unit(std::string_view text, std::size_t pos) noexcept
 {
-    const auto b0 = static_cast<unsigned char>(text[pos]);
+    const auto b0 = static_cast<std::uint8_t>(text[pos]);
     std::size_t len = 1;
     std::uint32_t cp = b0;
-
-    if ((b0 & 0x80u) == 0u) {
-        len = 1;
-        cp = b0;
-    } else if ((b0 & 0xE0u) == 0xC0u and pos + 1 < text.size()) {
-        const auto b1 = static_cast<unsigned char>(text[pos + 1]);
-        if ((b1 & 0xC0u) == 0x80u) {
-            len = 2;
-            cp = ((b0 & 0x1Fu) << 6) | (b1 & 0x3Fu);
+    const std::size_t expected = details::utf8_lead_length(b0);
+    if (expected > 1 and pos + expected <= text.size()) {
+        // UTF-8 bit-hack: payload mask for 2/3/4-byte lead bytes is (0x7Fu >> expected) -> 0x1F, 0x0F, 0x07.
+        std::uint32_t decoded = b0 & (0x7Fu >> expected);
+        bool valid = true;
+        for (std::size_t i = 1; i < expected; ++i) {
+            const auto bi = static_cast<std::uint8_t>(text[pos + i]);
+            if ((bi & 0xC0u) != 0x80u) { valid = false; break; }
+            decoded = (decoded << 6) | (bi & 0x3Fu);
         }
-    } else if ((b0 & 0xF0u) == 0xE0u and pos + 2 < text.size()) {
-        const auto b1 = static_cast<unsigned char>(text[pos + 1]);
-        const auto b2 = static_cast<unsigned char>(text[pos + 2]);
-        if ((b1 & 0xC0u) == 0x80u and (b2 & 0xC0u) == 0x80u) {
-            len = 3;
-            cp = ((b0 & 0x0Fu) << 12) | ((b1 & 0x3Fu) << 6) | (b2 & 0x3Fu);
-        }
-    } else if ((b0 & 0xF8u) == 0xF0u and pos + 3 < text.size()) {
-        const auto b1 = static_cast<unsigned char>(text[pos + 1]);
-        const auto b2 = static_cast<unsigned char>(text[pos + 2]);
-        const auto b3 = static_cast<unsigned char>(text[pos + 3]);
-        if ((b1 & 0xC0u) == 0x80u and (b2 & 0xC0u) == 0x80u and (b3 & 0xC0u) == 0x80u) {
-            len = 4;
-            cp = ((b0 & 0x07u) << 18) | ((b1 & 0x3Fu) << 12) | ((b2 & 0x3Fu) << 6) | (b3 & 0x3Fu);
-        }
+        if (valid) { len = expected; cp = decoded; }
     }
-
-    int width = 1;
-    if (cp == '\r' or cp == '\n' or is_zero_width_codepoint(cp)) { width = 0; }
-    else if (is_wide_codepoint(cp)) { width = 2; }
-
+    const int width = (cp == '\r' or cp == '\n' or is_zero_width_codepoint(cp)) ? 0 : (is_wide_codepoint(cp) ? 2 : 1);
     return Utf8Unit {text.substr(pos, len), cp, width, pos + len};
 }
 
 int measure_utf8_columns(std::string_view text) noexcept
 {
     int total_cols = 0;
-    std::size_t pos = 0;
-    while (pos < text.size()) {
+    for (std::size_t pos = 0; pos < text.size(); ) {
         const Utf8Unit unit = next_utf8_unit(text, pos);
         total_cols += unit.m_width;
         pos = unit.m_next;
@@ -102,10 +150,8 @@ int measure_utf8_columns(std::string_view text) noexcept
     return total_cols;
 }
 
-template <typename SinkFn>
-void emit_sgr_fg(SinkFn && append_sv, Rgb color, bool bold) noexcept
+std::string_view format_sgr_fg(char (&buf)[32], Rgb color, bool bold) noexcept
 {
-    char buf[32];
     details::BoundedWriter writer {buf, sizeof(buf)};
     writer.append(bold ? "\x1b[1;38;2;" : "\x1b[38;2;");
     writer.appendUint(color.m_r);
@@ -114,48 +160,37 @@ void emit_sgr_fg(SinkFn && append_sv, Rgb color, bool bold) noexcept
     writer.push_back(';');
     writer.appendUint(color.m_b);
     writer.push_back('m');
-    append_sv(writer.view());
+    return writer.view();
 }
 
 template <typename SinkFn>
-void emit_solid_impl(SinkFn && append_sv, std::string_view utf8_text, Rgb color, bool bold) noexcept
+void emit_solid_impl(SinkFn && append_sv, std::string_view utf8_text, Rgb color, bool bold)
 {
     if (utf8_text.empty()) { return; }
-    emit_sgr_fg(append_sv, color, bold);
+    char buf[32];
+    append_sv(format_sgr_fg(buf, color, bold));
     append_sv(utf8_text);
     append_sv("\x1b[0m");
 }
 
 template <typename SinkFn>
-void emit_gradient_impl(
-    SinkFn && append_sv,
-    std::string_view utf8_text,
-    std::span<const Rgb> stops,
-    bool bold,
-    double phase_shift,
-    bool wrap) noexcept
+void emit_gradient_impl(SinkFn && append_sv, std::string_view utf8_text, std::span<const Rgb> stops, bool bold, double phase_shift, bool wrap)
 {
     if (utf8_text.empty()) { return; }
     if (stops.empty()) { append_sv(utf8_text); return; }
-    if (stops.size() == 1) {
-        emit_solid_impl(append_sv, utf8_text, stops[0], bold);
-        return;
-    }
-
+    if (stops.size() == 1) { emit_solid_impl(append_sv, utf8_text, stops[0], bold); return; }
     // Two-pass UTF-8 scan avoids allocating an intermediate Utf8Unit vector.
     const int total_cols = measure_utf8_columns(utf8_text);
     if (total_cols <= 0) { append_sv(utf8_text); return; }
-
+    const double denom = std::max(1.0, static_cast<double>(total_cols));
     double col = 0.0;
     Rgb last_color {};
     bool has_color = false;
     bool emitted_any_sgr = false;
-
-    std::size_t pos = 0;
-    while (pos < utf8_text.size()) {
+    char sgr_buf[32];
+    for (std::size_t pos = 0; pos < utf8_text.size(); ) {
         const Utf8Unit unit = next_utf8_unit(utf8_text, pos);
         pos = unit.m_next;
-
         if (unit.m_codepoint == '\r' or unit.m_codepoint == '\n') {
             if (emitted_any_sgr) {
                 append_sv("\x1b[0m");
@@ -165,104 +200,45 @@ void emit_gradient_impl(
             append_sv(unit.m_slice);
             continue;
         }
-
         const double center = col + static_cast<double>(unit.m_width) * 0.5;
         col += static_cast<double>(unit.m_width);
-
-        if (unit.m_codepoint == ' ' or unit.m_codepoint == '\t') {
+        if (unit.m_codepoint == ' ' or unit.m_codepoint == '\t' or (unit.m_width == 0 and has_color)) {
             append_sv(unit.m_slice);
             continue;
         }
-
-        if (unit.m_width == 0 and has_color) {
-            append_sv(unit.m_slice);
-            continue;
-        }
-
-        const double denom = std::max(1.0, static_cast<double>(total_cols));
         const double t = total_cols <= 2 ? 0.5 : (center / denom);
         const Rgb color = sample_palette(stops, t + phase_shift, wrap);
-
         if (not has_color or not (color == last_color)) {
-            emit_sgr_fg(append_sv, color, bold);
+            append_sv(format_sgr_fg(sgr_buf, color, bold));
             last_color = color;
             has_color = true;
             emitted_any_sgr = true;
         }
         append_sv(unit.m_slice);
     }
-
     if (emitted_any_sgr) { append_sv("\x1b[0m"); }
 }
 
+void emit_solid_to_writer(details::BoundedWriter & out, std::string_view utf8_text, Rgb color, bool bold) noexcept
+{
+    emit_solid_impl([&out](std::string_view sv) noexcept { out.append(sv); }, utf8_text, color, bold);
+}
+
+void emit_gradient_to_writer(details::BoundedWriter & out, std::string_view utf8_text, std::span<const Rgb> stops, bool bold, double phase_shift, bool wrap) noexcept
+{
+    emit_gradient_impl([&out](std::string_view sv) noexcept { out.append(sv); }, utf8_text, stops, bold, phase_shift, wrap);
+}
+
+void emit_solid_to_string(std::string & out, std::string_view utf8_text, Rgb color, bool bold)
+{
+    emit_solid_impl([&out](std::string_view sv) { out.append(sv); }, utf8_text, color, bold);
+}
+
+void emit_gradient_to_string(std::string & out, std::string_view utf8_text, std::span<const Rgb> stops, bool bold, double phase_shift, bool wrap)
+{
+    emit_gradient_impl([&out](std::string_view sv) { out.append(sv); }, utf8_text, stops, bold, phase_shift, wrap);
+}
+
 } // namespace
-
-namespace details {
-
-void append_color_ansi_to(BoundedWriter & out, std::string_view utf8_text, Rgb color, bool bold) noexcept
-{
-    auto sink = [&out](std::string_view sv) noexcept { out.append(sv); };
-    emit_solid_impl(sink, utf8_text, color, bold);
-}
-
-void append_gradient_ansi_to(
-    BoundedWriter & out,
-    std::string_view utf8_text,
-    std::span<const Rgb> stops,
-    bool bold,
-    double phase_shift,
-    bool wrap) noexcept
-{
-    auto sink = [&out](std::string_view sv) noexcept { out.append(sv); };
-    emit_gradient_impl(sink, utf8_text, stops, bold, phase_shift, wrap);
-}
-
-} // namespace details
-
-Rgb sample_palette(std::span<const Rgb> stops, double t, bool wrap) noexcept
-{
-    if (stops.empty()) { return Rgb {255, 255, 255}; }
-    if (stops.size() == 1) { return stops[0]; }
-
-    if (wrap) {
-        t = std::fmod(t, 1.0);
-        if (t < 0.0) { t += 1.0; }
-        if (not (stops.front() == stops.back())) {
-            t = t < 0.5 ? (t * 2.0) : (2.0 - t * 2.0);
-        }
-    } else {
-        t = std::clamp(t, 0.0, 1.0);
-    }
-
-    const double scaled = t * static_cast<double>(stops.size() - 1);
-    const std::size_t idx = std::min(stops.size() - 2, static_cast<std::size_t>(scaled));
-    const double frac = scaled - static_cast<double>(idx);
-    return blend_rgb(stops[idx], stops[idx + 1], frac);
-}
-
-std::string apply_color_ansi(std::string_view utf8_text, Rgb color, bool bold)
-{
-    if (utf8_text.empty()) { return {}; }
-    std::string out;
-    out.reserve(utf8_text.size() + 28);
-    auto sink = [&out](std::string_view sv) { out.append(sv); };
-    emit_solid_impl(sink, utf8_text, color, bold);
-    return out;
-}
-
-std::string apply_gradient_ansi(
-    std::string_view utf8_text,
-    std::span<const Rgb> stops,
-    bool bold,
-    double phase_shift,
-    bool wrap)
-{
-    if (utf8_text.empty()) { return {}; }
-    std::string out;
-    out.reserve(utf8_text.size() * 6 + 32);
-    auto sink = [&out](std::string_view sv) { out.append(sv); };
-    emit_gradient_impl(sink, utf8_text, stops, bold, phase_shift, wrap);
-    return out;
-}
 
 } // namespace lcf::log

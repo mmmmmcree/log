@@ -69,21 +69,9 @@ public:
     LCF_LOG_API std::size_t getPendingCount() const noexcept;
     LCF_LOG_API std::uint64_t getDroppedCount() const noexcept;
 
-    // Type-erased core entry points implemented in logger.cpp.
-    LCF_LOG_API void logVFormat(
-        Level level,
-        std::source_location location,
-        std::string_view format_str,
-        std::format_args args,
-        TextStyle style = TextStyle::eDefault,
-        std::span<const Rgb> custom_palette = {});
-
-    LCF_LOG_API void logRaw(
-        Level level,
-        std::source_location location,
-        std::string_view message,
-        TextStyle style = TextStyle::eDefault,
-        std::span<const Rgb> custom_palette = {});
+    // Type-erased core entry points implemented in Logger.cpp.
+    LCF_LOG_API void logVFormat(Level level, std::source_location location, std::string_view format_str, std::format_args args, TextStyle style = TextStyle::eDefault, std::span<const Rgb> custom_palette = {});
+    LCF_LOG_API void logRaw(Level level, std::source_location location, std::string_view message, TextStyle style = TextStyle::eDefault, std::span<const Rgb> custom_palette = {});
 public:
     template <ColorStyle Style = default_style, typename... Args>
     void log(Level level, std::type_identity_t<FormatLocation<Args...>> fl, Args &&... args)
@@ -98,63 +86,39 @@ public:
     }
 
     template <ColorStyle Style = default_style, typename... Args>
-    constexpr void trace(
-        [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eTrace, Args...>> fl,
-        [[maybe_unused]] Args &&... args)
+    constexpr void trace([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eTrace, Args...>> fl, [[maybe_unused]] Args &&... args)
     {
-        if constexpr (is_compiled_level(Level::eTrace)) {
-            this->log<Style, Args...>(Level::eTrace, fl, std::forward<Args>(args)...);
-        }
+        if constexpr (is_compiled_level(Level::eTrace)) { this->log<Style, Args...>(Level::eTrace, fl, std::forward<Args>(args)...); }
     }
 
     template <ColorStyle Style = default_style, typename... Args>
-    constexpr void debug(
-        [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eDebug, Args...>> fl,
-        [[maybe_unused]] Args &&... args)
+    constexpr void debug([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eDebug, Args...>> fl, [[maybe_unused]] Args &&... args)
     {
-        if constexpr (is_compiled_level(Level::eDebug)) {
-            this->log<Style, Args...>(Level::eDebug, fl, std::forward<Args>(args)...);
-        }
+        if constexpr (is_compiled_level(Level::eDebug)) { this->log<Style, Args...>(Level::eDebug, fl, std::forward<Args>(args)...); }
     }
 
     template <ColorStyle Style = default_style, typename... Args>
-    constexpr void info(
-        [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eInfo, Args...>> fl,
-        [[maybe_unused]] Args &&... args)
+    constexpr void info([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eInfo, Args...>> fl, [[maybe_unused]] Args &&... args)
     {
-        if constexpr (is_compiled_level(Level::eInfo)) {
-            this->log<Style, Args...>(Level::eInfo, fl, std::forward<Args>(args)...);
-        }
+        if constexpr (is_compiled_level(Level::eInfo)) { this->log<Style, Args...>(Level::eInfo, fl, std::forward<Args>(args)...); }
     }
 
     template <ColorStyle Style = default_style, typename... Args>
-    constexpr void warn(
-        [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eWarn, Args...>> fl,
-        [[maybe_unused]] Args &&... args)
+    constexpr void warn([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eWarn, Args...>> fl, [[maybe_unused]] Args &&... args)
     {
-        if constexpr (is_compiled_level(Level::eWarn)) {
-            this->log<Style, Args...>(Level::eWarn, fl, std::forward<Args>(args)...);
-        }
+        if constexpr (is_compiled_level(Level::eWarn)) { this->log<Style, Args...>(Level::eWarn, fl, std::forward<Args>(args)...); }
     }
 
     template <ColorStyle Style = default_style, typename... Args>
-    constexpr void error(
-        [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eError, Args...>> fl,
-        [[maybe_unused]] Args &&... args)
+    constexpr void error([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eError, Args...>> fl, [[maybe_unused]] Args &&... args)
     {
-        if constexpr (is_compiled_level(Level::eError)) {
-            this->log<Style, Args...>(Level::eError, fl, std::forward<Args>(args)...);
-        }
+        if constexpr (is_compiled_level(Level::eError)) { this->log<Style, Args...>(Level::eError, fl, std::forward<Args>(args)...); }
     }
 
     template <ColorStyle Style = default_style, typename... Args>
-    constexpr void critical(
-        [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eCritical, Args...>> fl,
-        [[maybe_unused]] Args &&... args)
+    constexpr void critical([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eCritical, Args...>> fl, [[maybe_unused]] Args &&... args)
     {
-        if constexpr (is_compiled_level(Level::eCritical)) {
-            this->log<Style, Args...>(Level::eCritical, fl, std::forward<Args>(args)...);
-        }
+        if constexpr (is_compiled_level(Level::eCritical)) { this->log<Style, Args...>(Level::eCritical, fl, std::forward<Args>(args)...); }
     }
 private:
     struct Impl;

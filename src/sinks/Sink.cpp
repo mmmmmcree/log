@@ -30,8 +30,7 @@ namespace {
 class CallbackSinkImpl final : public Sink
 {
 public:
-    explicit CallbackSinkImpl(std::function<void(const Record &)> callback) :
-        m_callback(std::move(callback)) {}
+    explicit CallbackSinkImpl(std::function<void(const Record &)> callback) : m_callback(std::move(callback)) {}
 public:
     void write(const Record & record) override
     {
@@ -47,9 +46,7 @@ private:
 
 } // namespace
 
-std::shared_ptr<Sink> make_callback_sink(
-    std::function<void(const Record &)> callback,
-    std::pmr::memory_resource * resource_p)
+std::shared_ptr<Sink> make_callback_sink(std::function<void(const Record &)> callback, std::pmr::memory_resource * resource_p)
 {
     auto & resource = resource_p ? *resource_p : *std::pmr::get_default_resource();
     std::pmr::polymorphic_allocator<CallbackSinkImpl> alloc {&resource};

@@ -111,10 +111,7 @@ public:
             .setLevelPalette(Level::eWarn, Palette {rgb(0xE5C07B), rgb(0xD19A66)})
             .setLevelPalette(Level::eError, Palette {rgb(0xE06C75)})
             .setLevelPalette(Level::eCritical, Palette {rgb(0xFF5572), rgb(0xFF88A8)})
-            .setRainbowPalette(Palette {
-                rgb(0xFF6B8B), rgb(0xFFA95E), rgb(0xFFE066),
-                rgb(0x7BE495), rgb(0x56CFE1), rgb(0x8E94F2), rgb(0xE07BE0),
-            })
+            .setRainbowPalette(Palette {rgb(0xFF6B8B), rgb(0xFFA95E), rgb(0xFFE066), rgb(0x7BE495), rgb(0x56CFE1), rgb(0x8E94F2), rgb(0xE07BE0)})
             .setAccentPalette(Palette {rgb(0x61AFEF), rgb(0xC678DD)});
         return theme;
     }

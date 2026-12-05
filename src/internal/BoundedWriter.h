@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -9,14 +10,20 @@
 
 namespace lcf::log::details {
 
+// UTF-8 leading-ones bit-hack: countl_one(b0) directly gives sequence length (2..4) for multi-byte lead bytes,
+// and (0x7Fu >> len) yields the lead byte's payload mask (0x1F, 0x0F, 0x07). ASCII and invalid/continuation bytes return 1.
+constexpr std::size_t utf8_lead_length(std::uint8_t b0) noexcept
+{
+    const int ones = std::countl_one(b0);
+    return (ones >= 2 and ones <= 4) ? static_cast<std::size_t>(ones) : 1u;
+}
+
 class BoundedWriter
 {
 public:
     BoundedWriter() noexcept = default;
-    explicit BoundedWriter(std::span<char> storage) noexcept :
-        m_data_p(storage.data()), m_capacity(storage.size()) {}
-    BoundedWriter(char * data_p, std::size_t capacity) noexcept :
-        m_data_p(data_p), m_capacity(capacity) {}
+    explicit BoundedWriter(std::span<char> storage) noexcept : m_data_p(storage.data()), m_capacity(storage.size()) {}
+    BoundedWriter(char * data_p, std::size_t capacity) noexcept : m_data_p(data_p), m_capacity(capacity) {}
 public:
     void reset() noexcept
     {
@@ -26,11 +33,8 @@ public:
 
     void push_back(char ch) noexcept
     {
-        if (m_size < m_capacity) {
-            m_data_p[m_size++] = ch;
-        } else {
-            m_truncated = true;
-        }
+        if (m_size < m_capacity) { m_data_p[m_size++] = ch; }
+        else { m_truncated = true; }
     }
 
     void append(std::string_view sv) noexcept
@@ -40,13 +44,13 @@ public:
         if (sv.size() <= avail) {
             std::memcpy(m_data_p + m_size, sv.data(), sv.size());
             m_size += sv.size();
-        } else {
-            if (avail > 0) {
-                std::memcpy(m_data_p + m_size, sv.data(), avail);
-                m_size += avail;
-            }
-            m_truncated = true;
+            return;
         }
+        if (avail > 0) {
+            std::memcpy(m_data_p + m_size, sv.data(), avail);
+            m_size += avail;
+        }
+        m_truncated = true;
     }
 
     void appendRepeat(char ch, std::size_t count) noexcept
@@ -62,7 +66,6 @@ public:
             digits[n++] = static_cast<char>('0' + (value % 10u));
             value /= 10u;
         } while (value != 0 and n < sizeof(digits));
-
         if (n < min_width) { this->appendRepeat(pad, min_width - n); }
         while (n > 0) { this->push_back(digits[--n]); }
     }
@@ -74,20 +77,13 @@ public:
         std::size_t pos = m_size;
         std::size_t cont = 0;
         while (pos > 0 and cont < 4) {
-            const auto byte = static_cast<unsigned char>(m_data_p[pos - 1]);
+            const auto byte = static_cast<std::uint8_t>(m_data_p[pos - 1]);
             if ((byte & 0xC0u) == 0x80u) {
                 --pos;
                 ++cont;
                 continue;
             }
-            std::size_t expected = 1;
-            if ((byte & 0x80u) == 0u) { expected = 1; }
-            else if ((byte & 0xE0u) == 0xC0u) { expected = 2; }
-            else if ((byte & 0xF0u) == 0xE0u) { expected = 3; }
-            else if ((byte & 0xF8u) == 0xF0u) { expected = 4; }
-            if (cont + 1 < expected) {
-                m_size = pos - 1;
-            }
+            if (cont + 1 < utf8_lead_length(byte)) { m_size = pos - 1; }
             return;
         }
         if (cont > 0 and pos == 0) { m_size = 0; }

@@ -109,13 +109,13 @@ constexpr std::size_t section_index(SectionKind kind) noexcept
 constexpr std::string_view level_name(Level level) noexcept
 {
     switch (level) {
-        case Level::eTrace: return "TRACE";
-        case Level::eDebug: return "DEBUG";
-        case Level::eInfo: return "INFO";
-        case Level::eWarn: return "WARN";
-        case Level::eError: return "ERROR";
-        case Level::eCritical: return "CRIT";
-        case Level::eOff: return "OFF";
+        case Level::eTrace:    { return "TRACE"; }
+        case Level::eDebug:    { return "DEBUG"; }
+        case Level::eInfo:     { return "INFO"; }
+        case Level::eWarn:     { return "WARN"; }
+        case Level::eError:    { return "ERROR"; }
+        case Level::eCritical: { return "CRIT"; }
+        case Level::eOff:      { return "OFF"; }
     }
     return "UNKNOWN";
 }
@@ -123,13 +123,13 @@ constexpr std::string_view level_name(Level level) noexcept
 constexpr std::string_view level_short_name(Level level) noexcept
 {
     switch (level) {
-        case Level::eTrace: return "TRC";
-        case Level::eDebug: return "DBG";
-        case Level::eInfo: return "INF";
-        case Level::eWarn: return "WRN";
-        case Level::eError: return "ERR";
-        case Level::eCritical: return "CRT";
-        case Level::eOff: return "OFF";
+        case Level::eTrace:    { return "TRC"; }
+        case Level::eDebug:    { return "DBG"; }
+        case Level::eInfo:     { return "INF"; }
+        case Level::eWarn:     { return "WRN"; }
+        case Level::eError:    { return "ERR"; }
+        case Level::eCritical: { return "CRT"; }
+        case Level::eOff:      { return "OFF"; }
     }
     return "???";
 }

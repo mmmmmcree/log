@@ -13,21 +13,12 @@ namespace lcf::log {
 
 namespace {
 
-platform::ConsoleStream to_platform_stream(ConsoleTarget target) noexcept
-{
-    return target == ConsoleTarget::eStderr
-        ? platform::ConsoleStream::eStderr
-        : platform::ConsoleStream::eStdout;
-}
+platform::ConsoleStream to_platform_stream(ConsoleTarget target) noexcept;
 
 class ConsoleSinkImpl final : public ConsoleSink
 {
 public:
-    ConsoleSinkImpl(
-        ConsoleSinkOptions options,
-        std::size_t max_message_bytes,
-        std::size_t max_line_bytes,
-        std::pmr::memory_resource & resource) :
+    ConsoleSinkImpl(ConsoleSinkOptions options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
         m_resource_p(&resource),
         m_stream(to_platform_stream(options.getTarget())),
         m_format(details::PmrFormatOptions::from_options(options.getFormat(), resource)),
@@ -43,7 +34,6 @@ public:
     void write(const Record & record) override
     {
         if (not this->shouldLog(record.m_level)) { return; }
-
         std::scoped_lock lock {m_mutex};
         const bool use_color = m_color_enabled.load(std::memory_order_relaxed);
         const std::string_view line = use_color
@@ -95,15 +85,9 @@ private:
     {
         bool enabled = false;
         switch (this->getColorMode()) {
-            case ColorMode::eAlways:
-                enabled = true;
-                break;
-            case ColorMode::eNever:
-                enabled = false;
-                break;
-            case ColorMode::eAuto:
-                enabled = platform::probe_console(m_stream).m_supports_truecolor;
-                break;
+            case ColorMode::eAlways: { enabled = true; } break;
+            case ColorMode::eNever: { enabled = false; } break;
+            case ColorMode::eAuto: { enabled = platform::probe_console(m_stream).m_supports_truecolor; } break;
         }
         m_color_enabled.store(enabled, std::memory_order_relaxed);
     }
@@ -123,10 +107,7 @@ private:
 
 namespace details {
 
-StorageRequirements console_sink_storage_requirements(
-    const ConsoleSinkOptions & options,
-    std::size_t max_message_bytes,
-    std::size_t max_line_bytes) noexcept
+StorageRequirements console_sink_storage_requirements(const ConsoleSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept
 {
     StorageRequirements req {};
     req += storage_for_shared<ConsoleSinkImpl>();
@@ -137,26 +118,27 @@ StorageRequirements console_sink_storage_requirements(
     return req;
 }
 
-std::shared_ptr<ConsoleSink> make_console_sink_pmr(
-    ConsoleSinkOptions options,
-    std::size_t max_message_bytes,
-    std::size_t max_line_bytes,
-    std::pmr::memory_resource & resource)
+std::shared_ptr<ConsoleSink> make_console_sink_pmr(ConsoleSinkOptions options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource)
 {
     std::pmr::polymorphic_allocator<ConsoleSinkImpl> alloc {&resource};
-    return std::allocate_shared<ConsoleSinkImpl>(
-        alloc, std::move(options), max_message_bytes, max_line_bytes, resource);
+    return std::allocate_shared<ConsoleSinkImpl>(alloc, std::move(options), max_message_bytes, max_line_bytes, resource);
 }
 
 } // namespace details
 
-std::shared_ptr<ConsoleSink> make_console_sink(
-    ConsoleSinkOptions options,
-    std::pmr::memory_resource * resource_p)
+std::shared_ptr<ConsoleSink> make_console_sink(ConsoleSinkOptions options, std::pmr::memory_resource * resource_p)
 {
     auto & resource = resource_p ? *resource_p : *std::pmr::get_default_resource();
-    return details::make_console_sink_pmr(
-        std::move(options), details::k_default_sink_message_bytes, details::k_default_sink_line_bytes, resource);
+    return details::make_console_sink_pmr(std::move(options), details::k_default_sink_message_bytes, details::k_default_sink_line_bytes, resource);
 }
+
+namespace {
+
+platform::ConsoleStream to_platform_stream(ConsoleTarget target) noexcept
+{
+    return target == ConsoleTarget::eStderr ? platform::ConsoleStream::eStderr : platform::ConsoleStream::eStdout;
+}
+
+} // namespace
 
 } // namespace lcf::log

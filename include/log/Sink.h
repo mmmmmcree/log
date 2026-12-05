@@ -53,16 +53,8 @@ public:
     virtual bool isColorEnabled() const noexcept = 0;
 };
 
-LCF_LOG_API std::shared_ptr<ConsoleSink> make_console_sink(
-    ConsoleSinkOptions options = {},
-    std::pmr::memory_resource * resource_p = nullptr);
-
-LCF_LOG_API std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink(
-    FileSinkOptions options,
-    std::pmr::memory_resource * resource_p = nullptr);
-
-LCF_LOG_API std::shared_ptr<Sink> make_callback_sink(
-    std::function<void(const Record &)> callback,
-    std::pmr::memory_resource * resource_p = nullptr);
+LCF_LOG_API std::shared_ptr<ConsoleSink> make_console_sink(ConsoleSinkOptions options = {}, std::pmr::memory_resource * resource_p = nullptr);
+LCF_LOG_API std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink(FileSinkOptions options, std::pmr::memory_resource * resource_p = nullptr);
+LCF_LOG_API std::shared_ptr<Sink> make_callback_sink(std::function<void(const Record &)> callback, std::pmr::memory_resource * resource_p = nullptr);
 
 } // namespace lcf::log

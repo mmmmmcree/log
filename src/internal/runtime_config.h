@@ -37,8 +37,7 @@ constexpr std::size_t effective_line_buffer_bytes(std::size_t max_line_bytes) no
 
 constexpr std::size_t effective_section_buffer_bytes(std::size_t max_message_bytes) noexcept
 {
-    return (max_message_bytes < k_min_section_message_bytes ? k_min_section_message_bytes : max_message_bytes)
-        + k_section_extra_bytes;
+    return (max_message_bytes < k_min_section_message_bytes ? k_min_section_message_bytes : max_message_bytes) + k_section_extra_bytes;
 }
 
 template <typename T>
@@ -49,16 +48,14 @@ constexpr StorageRequirements storage_for_shared() noexcept
 
 constexpr StorageRequirements storage_for_string(std::size_t length) noexcept
 {
-    if (length == 0) { return {}; }
-    return StorageRequirements {length + k_pmr_alloc_slack, alignof(std::max_align_t)};
+    return length == 0 ? StorageRequirements {} : StorageRequirements {length + k_pmr_alloc_slack, alignof(std::max_align_t)};
 }
 
 template <typename T>
 constexpr StorageRequirements storage_for_vector(std::size_t count) noexcept
 {
     if (count == 0) { return {}; }
-    return StorageRequirements::for_type<T>(count)
-        + StorageRequirements {k_pmr_alloc_slack, alignof(std::max_align_t)};
+    return StorageRequirements::for_type<T>(count) + StorageRequirements {k_pmr_alloc_slack, alignof(std::max_align_t)};
 }
 
 struct PmrSectionOptions
@@ -89,12 +86,10 @@ struct PmrSectionOptions
     {
         SectionOptions out {m_kind, std::string {m_format.data(), m_format.size()}};
         out.setEnabled(m_enabled);
-        if (m_color_mode == SectionColorMode::eSolid and not m_palette.empty()) {
-            out.setColor(m_palette.front());
-        } else if (m_color_mode == SectionColorMode::eGradient) {
-            out.setPalette(std::span<const Rgb> {m_palette});
-        } else {
-            out.setColorMode(m_color_mode);
+        switch (m_color_mode) {
+            case SectionColorMode::eSolid:    { if (not m_palette.empty()) { out.setColor(m_palette.front()); } else { out.setColorMode(m_color_mode); } } break;
+            case SectionColorMode::eGradient: { out.setPalette(std::span<const Rgb> {m_palette}); } break;
+            default:                          { out.setColorMode(m_color_mode); } break;
         }
         if (m_bold.has_value()) { out.setBold(*m_bold); }
         return out;
@@ -106,9 +101,7 @@ struct PmrFormatOptions
     std::pmr::string m_separator;
     std::pmr::vector<PmrSectionOptions> m_sections;
 
-    explicit PmrFormatOptions(std::pmr::memory_resource * resource_p) :
-        m_separator(resource_p),
-        m_sections(resource_p) {}
+    explicit PmrFormatOptions(std::pmr::memory_resource * resource_p) : m_separator(resource_p), m_sections(resource_p) {}
 
     static PmrFormatOptions from_options(const FormatOptions & src, std::pmr::memory_resource & resource)
     {
@@ -248,51 +241,16 @@ struct PmrTheme
     }
 };
 
-// Zero-allocation color & record formatting helpers (implemented in color.cpp & format_record.cpp).
+// Zero-allocation color & record formatting helpers (implemented in ansi_color.cpp & format_record.cpp).
 void append_color_ansi_to(BoundedWriter & out, std::string_view utf8_text, Rgb color, bool bold) noexcept;
-
-void append_gradient_ansi_to(
-    BoundedWriter & out,
-    std::string_view utf8_text,
-    std::span<const Rgb> stops,
-    bool bold = false,
-    double phase_shift = 0.0,
-    bool wrap = false) noexcept;
-
-std::string_view format_record_plain_into(
-    const Record & record,
-    const PmrFormatOptions & options,
-    std::span<char> line_buf,
-    std::span<char> section_buf) noexcept;
-
-std::string_view format_record_ansi_into(
-    const Record & record,
-    const PmrFormatOptions & options,
-    const PmrTheme & theme,
-    std::span<char> line_buf,
-    std::span<char> section_buf) noexcept;
+void append_gradient_ansi_to(BoundedWriter & out, std::string_view utf8_text, std::span<const Rgb> stops, bool bold = false, double phase_shift = 0.0, bool wrap = false) noexcept;
+std::string_view format_record_plain_into(const Record & record, const PmrFormatOptions & options, std::span<char> line_buf, std::span<char> section_buf) noexcept;
+std::string_view format_record_ansi_into(const Record & record, const PmrFormatOptions & options, const PmrTheme & theme, std::span<char> line_buf, std::span<char> section_buf) noexcept;
 
 // Internal PMR sink constructors & exact storage-requirement queries.
-StorageRequirements console_sink_storage_requirements(
-    const ConsoleSinkOptions & options,
-    std::size_t max_message_bytes,
-    std::size_t max_line_bytes) noexcept;
-
-StorageRequirements file_sink_storage_requirements(
-    const FileSinkOptions & options,
-    std::size_t max_message_bytes,
-    std::size_t max_line_bytes) noexcept;
-
-std::shared_ptr<ConsoleSink> make_console_sink_pmr(
-    ConsoleSinkOptions options,
-    std::size_t max_message_bytes,
-    std::size_t max_line_bytes,
-    std::pmr::memory_resource & resource);
-
-std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink_pmr(
-    FileSinkOptions options,
-    std::size_t max_message_bytes,
-    std::size_t max_line_bytes,
-    std::pmr::memory_resource & resource);
+StorageRequirements console_sink_storage_requirements(const ConsoleSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept;
+StorageRequirements file_sink_storage_requirements(const FileSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept;
+std::shared_ptr<ConsoleSink> make_console_sink_pmr(ConsoleSinkOptions options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource);
+std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink_pmr(FileSinkOptions options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource);
 
 } // namespace lcf::log::details

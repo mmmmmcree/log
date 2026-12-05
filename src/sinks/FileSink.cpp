@@ -16,27 +16,12 @@ namespace lcf::log {
 
 namespace {
 
-std::filesystem::path utf8_to_fs_path(std::string_view utf8)
-{
-    std::u8string u8;
-    u8.reserve(utf8.size());
-    for (char ch : utf8) {
-        u8.push_back(static_cast<char8_t>(static_cast<unsigned char>(ch)));
-    }
-    return std::filesystem::path {std::move(u8)};
-}
+std::filesystem::path utf8_to_fs_path(std::string_view utf8);
 
 class FileSinkImpl final : public Sink
 {
 public:
-    FileSinkImpl(
-        std::ofstream stream,
-        const FormatOptions & format,
-        bool flush_on_write,
-        Level level,
-        std::size_t max_message_bytes,
-        std::size_t max_line_bytes,
-        std::pmr::memory_resource & resource) :
+    FileSinkImpl(std::ofstream stream, const FormatOptions & format, bool flush_on_write, Level level, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
         m_stream(std::move(stream)),
         m_format(details::PmrFormatOptions::from_options(format, resource)),
         m_line_buf(details::effective_line_buffer_bytes(max_line_bytes), '\0', &resource),
@@ -49,7 +34,6 @@ public:
     void write(const Record & record) override
     {
         if (not this->shouldLog(record.m_level)) { return; }
-
         std::scoped_lock lock {m_mutex};
         const std::string_view line = details::format_record_plain_into(record, m_format, m_line_buf, m_section_buf);
         m_stream.write(line.data(), static_cast<std::streamsize>(line.size()));
@@ -73,10 +57,7 @@ private:
 
 namespace details {
 
-StorageRequirements file_sink_storage_requirements(
-    const FileSinkOptions & options,
-    std::size_t max_message_bytes,
-    std::size_t max_line_bytes) noexcept
+StorageRequirements file_sink_storage_requirements(const FileSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept
 {
     StorageRequirements req {};
     req += storage_for_shared<FileSinkImpl>();
@@ -86,44 +67,23 @@ StorageRequirements file_sink_storage_requirements(
     return req;
 }
 
-std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink_pmr(
-    FileSinkOptions options,
-    std::size_t max_message_bytes,
-    std::size_t max_line_bytes,
-    std::pmr::memory_resource & resource)
+std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink_pmr(FileSinkOptions options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource)
 {
-    if (options.getPath().empty()) {
-        return std::unexpected(make_error_code(errc::empty_file_path));
-    }
-
+    if (options.getPath().empty()) { return std::unexpected(make_error_code(errc::empty_file_path)); }
     const std::filesystem::path fs_path = utf8_to_fs_path(options.getPath());
-    const std::filesystem::path parent = fs_path.parent_path();
-    if (not parent.empty()) {
+    if (const std::filesystem::path parent = fs_path.parent_path(); not parent.empty()) {
         std::error_code ec;
         std::filesystem::create_directories(parent, ec);
         if (ec) { return std::unexpected(ec); }
     }
-
     const std::ios::openmode mode = std::ios::binary | (options.isTruncate() ? std::ios::trunc : std::ios::app);
     std::ofstream stream {fs_path, mode};
     if (not stream.is_open()) {
-        if (errno != 0) {
-            return std::unexpected(std::error_code {errno, std::generic_category()});
-        }
-        return std::unexpected(make_error_code(errc::file_open_failed));
+        return std::unexpected(errno != 0 ? std::error_code {errno, std::generic_category()} : make_error_code(errc::file_open_failed));
     }
-
     try {
         std::pmr::polymorphic_allocator<FileSinkImpl> alloc {&resource};
-        return std::allocate_shared<FileSinkImpl>(
-            alloc,
-            std::move(stream),
-            options.getFormat(),
-            options.flushesOnWrite(),
-            options.getLevel(),
-            max_message_bytes,
-            max_line_bytes,
-            resource);
+        return std::allocate_shared<FileSinkImpl>(alloc, std::move(stream), options.getFormat(), options.flushesOnWrite(), options.getLevel(), max_message_bytes, max_line_bytes, resource);
     } catch (const std::bad_alloc &) {
         return std::unexpected(make_error_code(errc::out_of_memory));
     }
@@ -131,13 +91,22 @@ std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink_pmr(
 
 } // namespace details
 
-std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink(
-    FileSinkOptions options,
-    std::pmr::memory_resource * resource_p)
+std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink(FileSinkOptions options, std::pmr::memory_resource * resource_p)
 {
     auto & resource = resource_p ? *resource_p : *std::pmr::get_default_resource();
-    return details::try_make_file_sink_pmr(
-        std::move(options), details::k_default_sink_message_bytes, details::k_default_sink_line_bytes, resource);
+    return details::try_make_file_sink_pmr(std::move(options), details::k_default_sink_message_bytes, details::k_default_sink_line_bytes, resource);
 }
+
+namespace {
+
+std::filesystem::path utf8_to_fs_path(std::string_view utf8)
+{
+    std::u8string u8;
+    u8.reserve(utf8.size());
+    for (char ch : utf8) { u8.push_back(static_cast<char8_t>(static_cast<unsigned char>(ch))); }
+    return std::filesystem::path {std::move(u8)};
+}
+
+} // namespace
 
 } // namespace lcf::log

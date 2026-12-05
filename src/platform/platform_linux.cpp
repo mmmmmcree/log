@@ -13,14 +13,11 @@ ConsoleCapabilities probe_console(ConsoleStream stream) noexcept
     std::string_view term {};
     ConsoleCapabilities caps = posix_details::probe_console_common(stream, term);
     if (not caps.m_supports_ansi or caps.m_supports_truecolor) { return caps; }
-
     // Linux / WSL / modern terminal emulators commonly support 24-bit SGR without setting COLORTERM.
-    if (not posix_details::get_env_view("VTE_VERSION").empty()
+    caps.m_supports_truecolor = not posix_details::get_env_view("VTE_VERSION").empty()
         or not posix_details::get_env_view("KONSOLE_VERSION").empty()
         or posix_details::contains_ci(term, "256color")
-        or posix_details::contains_ci(term, "xterm")) {
-        caps.m_supports_truecolor = true;
-    }
+        or posix_details::contains_ci(term, "xterm");
     return caps;
 }
 

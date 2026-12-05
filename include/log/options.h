@@ -30,12 +30,8 @@ class SectionOptions
 public:
     ~SectionOptions() noexcept = default;
     SectionOptions() = default;
-    explicit SectionOptions(SectionKind kind) :
-        m_kind(kind),
-        m_format(default_format_for(kind)) {}
-    SectionOptions(SectionKind kind, std::string format) :
-        m_kind(kind),
-        m_format(std::move(format)) {}
+    explicit SectionOptions(SectionKind kind) : m_kind(kind), m_format(default_format_for(kind)) {}
+    SectionOptions(SectionKind kind, std::string format) : m_kind(kind), m_format(std::move(format)) {}
     SectionOptions(const SectionOptions &) = default;
     SectionOptions(SectionOptions &&) noexcept = default;
     SectionOptions & operator=(const SectionOptions &) = default;
@@ -100,13 +96,13 @@ public:
     static constexpr std::string_view default_format_for(SectionKind kind) noexcept
     {
         switch (kind) {
-            case SectionKind::eTimestamp:      return "[{Y}-{m}-{d} {H}:{M}:{S}.{ms}]";
-            case SectionKind::eThreadId:       return "[tid:{}]";
-            case SectionKind::eLoggerName:     return "[{}]";
-            case SectionKind::eLevel:          return "[{:5}]";
-            case SectionKind::eMessage:        return "{}";
-            case SectionKind::eSourceLocation: return "({}:{})";
-            case SectionKind::eLiteral:        return {};
+            case SectionKind::eTimestamp:      { return "[{Y}-{m}-{d} {H}:{M}:{S}.{ms}]"; }
+            case SectionKind::eThreadId:       { return "[tid:{}]"; }
+            case SectionKind::eLoggerName:     { return "[{}]"; }
+            case SectionKind::eLevel:          { return "[{:5}]"; }
+            case SectionKind::eMessage:        { return "{}"; }
+            case SectionKind::eSourceLocation: { return "({}:{})"; }
+            case SectionKind::eLiteral:        { return {}; }
         }
         return {};
     }

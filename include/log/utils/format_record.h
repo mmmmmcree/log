@@ -12,10 +12,6 @@ LCF_LOG_EXPORT
 namespace lcf::log {
 
 LCF_LOG_API std::string format_record_plain(const Record & record, const FormatOptions & options = {});
-
-LCF_LOG_API std::string format_record_ansi(
-    const Record & record,
-    const FormatOptions & options = {},
-    const Theme & theme = Theme::make_default());
+LCF_LOG_API std::string format_record_ansi(const Record & record, const FormatOptions & options = {}, const Theme & theme = Theme::make_default());
 
 } // namespace lcf::log
