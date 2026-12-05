@@ -14,7 +14,7 @@
 * **固定 `std::pmr::memory_resource` 运行时（零隐式堆分配）**：`LogOptions` 通过 move 传入构造，并提供 `options.getStorageRequirements()` 精确计算持久化 `Logger` 与内置 Sink 所需字节数。配合 `std::pmr::monotonic_buffer_resource(..., std::pmr::null_memory_resource())` 可在稳态日志记录、格式化与队列批处理阶段实现零隐式堆分配。
 * **简洁核心接口 + 模板值参数配色（单色与渐变）**：核心接口保持 `trace`/`debug`/`info`/`warn`/`error`/`critical`，通过非类型模板参数按需指定预定义单色、十六进制字面量单色或渐变色板：
   * `lcf::log::info<lcf::log::green>(...)`（预定义命名单色）
-  * `lcf::log::info<"#3eb498">(...)` / `lcf::log::info<"#3eb">(...)` / `lcf::log::info<0x3eb498>(...)`（编译期解析十六进制单色）
+  * `lcf::log::info<0x3eb498>(...)`（编译期解析十六进制单色）
   * `lcf::log::trace<lcf::log::rainbow>(...)` / `lcf::log::info<lcf::log::accent>(...)`
   * `lcf::log::warn<lcf::log::presets::k_rose_ice>(...)`
 * **独立颜色与主题预设目录**：纯 `constexpr` 命名单色（`green`、`red`、`cyan`、`mint` 等）与渐变色板存放在 `include/log/presets/`（`k_prism_rainbow`、`k_violet_cyan`、`k_rose_ice`、`k_amber_coral`、`k_coral_crimson`、`make_neon_prism_theme()`）。
@@ -72,7 +72,7 @@ int main()
     lcf::log::debug("Release 模式下自动裁剪为空实现");
     lcf::log::info("loaded profile \"{}\" in {}ms", "neon-prism", 12);
     lcf::log::info<lcf::log::green>("预定义单色 green");
-    lcf::log::info<"#3eb498">("编译期十六进制单色 #3eb498");
+    lcf::log::info<0x3eb498>("编译期十六进制单色 0x3eb498");
     lcf::log::info<lcf::log::rainbow>("rainbow banner");
     lcf::log::info<lcf::log::presets::k_rose_ice>("rose-ice gradient");
 }

@@ -12,7 +12,7 @@ Standalone C++23 compiled logging library (`lcf::log`, CMake target `LCFLog::log
 - **Configurable optional sections (order, format, per-section color)**: Every section except `eMessage` (`eTimestamp`, `eThreadId`, `eLoggerName`, `eLevel`, `eSourceLocation`, `eLiteral`) is optional and fully customizable in `FormatOptions` / `SectionOptions`. By default, fixed-width metadata comes first and variable-length `(file:line)` sits at the end with its own distinct color.
 - **Compile-time no-op elimination**: Levels strictly below `LCF_LOG_ACTIVE_LEVEL` compile to empty `constexpr` functions (still verifying format strings at compile time while skipping `source_location` capture and runtime calls). Defaults to `TRACE` in Debug and `INFO` in Release (`NDEBUG`), so `log::trace` and `log::debug` compile out in Release; override via CMake `-DLCF_LOG_ACTIVE_LEVEL=DEBUG` or macro.
 - **Fixed `std::pmr::memory_resource` runtime (zero implicit heap allocations)**: `LogOptions` is moved at setup time and exposes `options.getStorageRequirements()` to query exact backing storage needs. The persistent `Logger` and built-in sinks pre-allocate all slabs, ring buffers, and formatting scratch buffers once from the provided `std::pmr::memory_resource` (works cleanly with `std::pmr::monotonic_buffer_resource(..., std::pmr::null_memory_resource())`).
-- **Concise core API with NTTP color styles**: Keep the call surface minimal (`trace`, `debug`, `info`, `warn`, `error`, `critical`) and opt into solid colors or gradients via non-type template arguments (`info<lcf::log::green>(...)`, `info<"#3eb498">(...)`, `info<0x3eb498>(...)`, `info<lcf::log::rainbow>(...)`, `info<lcf::log::accent>(...)`, `warn<lcf::log::presets::k_rose_ice>(...)`).
+- **Concise core API with NTTP color styles**: Keep the call surface minimal (`trace`, `debug`, `info`, `warn`, `error`, `critical`) and opt into solid colors or gradients via non-type template arguments (`info<lcf::log::green>(...)`, `info<0x3eb498>(...)`, `info<lcf::log::rainbow>(...)`, `info<lcf::log::accent>(...)`, `warn<lcf::log::presets::k_rose_ice>(...)`).
 - **Color & theme presets**: Pure `constexpr` named solid colors (`lcf::log::green`, `red`, `cyan`, `mint`, ...) and gradient stop tables live under `include/log/presets/` (`k_prism_rainbow`, `k_violet_cyan`, `k_rose_ice`, `k_amber_coral`, `k_coral_crimson`, `make_neon_prism_theme()`).
 - **Zero internal threads (externally driven queued mode)**: `lcf::log` never owns or spawns a `std::thread`. In `DispatchMode::eQueued`, producers enqueue into a bounded ring buffer and notify a borrowed `AnyWakeableRef`; the host thread or event loop drives consumption via `drive_one()` / `drive_batch()` / `drain_all()` together with `can_wait()` / `is_idle()` / `request_stop()`.
 - **Cross-platform backends**: OS primitives are isolated in `src/platform/` with `platform_win32.cpp` (Windows), `platform_linux.cpp` (Linux), and `platform_macos.cpp` (macOS).
@@ -68,7 +68,7 @@ int main()
     lcf::log::debug("compiled out to a no-op in Release builds");
     lcf::log::info("loaded profile \"{}\" in {}ms", "neon-prism", 12);
     lcf::log::info<lcf::log::green>("named solid green");
-    lcf::log::info<"#3eb498">("compile-time hex color #3eb498");
+    lcf::log::info<0x3eb498>("compile-time hex color 0x3eb498");
     lcf::log::info<lcf::log::rainbow>("rainbow banner");
     lcf::log::info<lcf::log::presets::k_rose_ice>("rose-ice gradient");
 }

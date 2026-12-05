@@ -36,42 +36,8 @@ constexpr Rgb rgb(std::uint32_t hex) noexcept
 
 namespace details {
 
-// Non-constexpr sentinel declarations produce clear compile-time diagnostics in consteval parsers.
-void invalid_hex_color_literal();
+// Non-constexpr sentinel declaration produces a clear compile-time diagnostic for out-of-range hex RGB values.
 void invalid_hex_color_value();
-
-// ASCII bit-hack: '0'-'9' have bit6=0 (low nibble is 0..9); 'A'-'F'/'a'-'f' have bit6=1 (low nibble is 1..6, +9 -> 10..15).
-consteval std::uint8_t parse_hex_nibble(char ch)
-{
-    const auto u = static_cast<unsigned char>(ch);
-    const bool is_hex = static_cast<unsigned char>(u - '0') <= 9u or static_cast<unsigned char>((u | 0x20u) - 'a') <= 5u;
-    if (not is_hex) { invalid_hex_color_literal(); }
-    return static_cast<std::uint8_t>((u & 0x0Fu) + (u >> 6) * 9u);
-}
-
-template <std::size_t N>
-consteval Rgb parse_hex_rgb_literal(const char (&hex_str)[N])
-{
-    if (N < 2 or hex_str[N - 1] != '\0') { invalid_hex_color_literal(); }
-    const std::size_t start = hex_str[0] == '#' ? 1u : 0u;
-    const std::size_t len = (N - 1) - start;
-    if (len == 6) {
-        return Rgb {
-            static_cast<std::uint8_t>((parse_hex_nibble(hex_str[start + 0]) << 4) | parse_hex_nibble(hex_str[start + 1])),
-            static_cast<std::uint8_t>((parse_hex_nibble(hex_str[start + 2]) << 4) | parse_hex_nibble(hex_str[start + 3])),
-            static_cast<std::uint8_t>((parse_hex_nibble(hex_str[start + 4]) << 4) | parse_hex_nibble(hex_str[start + 5])),
-        };
-    }
-    if (len == 3) {
-        return Rgb {
-            static_cast<std::uint8_t>(parse_hex_nibble(hex_str[start + 0]) * 17u),
-            static_cast<std::uint8_t>(parse_hex_nibble(hex_str[start + 1]) * 17u),
-            static_cast<std::uint8_t>(parse_hex_nibble(hex_str[start + 2]) * 17u),
-        };
-    }
-    invalid_hex_color_literal();
-    return Rgb {};
-}
 
 template <std::integral Int>
 consteval Rgb parse_hex_rgb_int(Int value)
@@ -84,17 +50,9 @@ consteval Rgb parse_hex_rgb_int(Int value)
 
 } // namespace details
 
-// Compile-time CSS hex color parser: rgb("#3eb498"), rgb("3eb498"), rgb("#3eb").
-template <std::size_t N>
-consteval Rgb rgb(const char (&hex_str)[N])
-{
-    return details::parse_hex_rgb_literal(hex_str);
-}
-
 // Structural NTTP wrapper accepting:
 //   - TextStyle tags:        info<rainbow>(...), info<accent>(...)
 //   - Named/solid Rgb:       info<green>(...), info<rgb(0x3EB498)>(...)
-//   - Hex string literals:   info<"#3eb498">(...), info<"#3eb">(...)
 //   - 24-bit hex integers:   info<0x3eb498>(...)
 //   - Gradient stop arrays:  info<presets::k_rose_ice>(...)
 struct ColorStyle
@@ -111,9 +69,6 @@ struct ColorStyle
     template <std::integral Int>
     requires (not std::same_as<std::remove_cv_t<Int>, bool>)
     consteval ColorStyle(Int hex_rgb) : m_style(TextStyle::eDefault), m_stop_count(1), m_stops {details::parse_hex_rgb_int(hex_rgb)} {}
-
-    template <std::size_t N>
-    consteval ColorStyle(const char (&hex_str)[N]) : m_style(TextStyle::eDefault), m_stop_count(1), m_stops {details::parse_hex_rgb_literal(hex_str)} {}
 
     template <std::size_t N>
     requires (N > 0 and N <= k_max_stops)
