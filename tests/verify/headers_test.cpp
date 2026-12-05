@@ -134,8 +134,8 @@ TEST(Format, DefaultOrderPlacesSourceLocationAtEndWithDistinctColors)
 
     const auto theme = llog::presets::make_neon_prism_theme();
     const std::string ansi = llog::format_record_ansi(rec, fmt, theme);
-    // Timestamp (#6E7685 -> 110;118;133), LoggerName (#4EC4CF -> 78;196;207), SourceLocation (#9A86B8 -> 154;134;184).
-    EXPECT_NE(ansi.find("\x1b[38;2;110;118;133m"), std::string::npos);
+    // Timestamp (#54877E -> 84;135;126), LoggerName (#4EC4CF -> 78;196;207), SourceLocation (#9A86B8 -> 154;134;184).
+    EXPECT_NE(ansi.find("\x1b[38;2;84;135;126m"), std::string::npos);
     EXPECT_NE(ansi.find("\x1b[38;2;78;196;207m"), std::string::npos);
     EXPECT_NE(ansi.find("\x1b[38;2;154;134;184m"), std::string::npos);
     EXPECT_LT(ansi.find("hello world"), ansi.find("headers_test.cpp"));

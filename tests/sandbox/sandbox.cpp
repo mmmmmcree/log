@@ -93,7 +93,7 @@ int main()
         .setSeparator(" ")
         .setSections({
             llog::SectionOptions::level("[{1}]"),
-            llog::SectionOptions::timestamp("{H}:{M}:{S}.{ms}").setColor(llog::rgb(0x6E7685)),
+            llog::SectionOptions::timestamp("{H}:{M}:{S}.{ms}").setColor(llog::rgb(0x54877E)),
             llog::SectionOptions::thread_id("[T{:5}]").setColor(llog::rgb(0x8E94CC)),
             llog::SectionOptions::logger_name("<{}>").setPalette(llog::presets::k_cyan_azure),
             llog::SectionOptions::literal("|").setColor(llog::rgb(0x4B5263)),

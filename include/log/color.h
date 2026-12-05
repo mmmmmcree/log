@@ -103,7 +103,7 @@ public:
     {
         Theme theme;
         theme.setMutedColor(rgb(0x737A86))
-            .setSectionColor(SectionKind::eTimestamp, rgb(0x737A86))
+            .setSectionColor(SectionKind::eTimestamp, rgb(0x52827A))
             .setSectionColor(SectionKind::eThreadId, rgb(0x8892BF))
             .setSectionColor(SectionKind::eLoggerName, rgb(0x56B6C2))
             .setSectionColor(SectionKind::eSourceLocation, rgb(0x8A78A8))
