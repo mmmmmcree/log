@@ -71,7 +71,7 @@ int main()
         return 1;
     }
 
-    llog::info<llog::rainbow>("=== Phase 1: Sync Mode (main 配置，全 App 生效；source_location 位于末尾) ===");
+    llog::info<llog::rainbow>("=== Phase 1: Sync Mode (configured in main(), app-wide; trailing source_location) ===");
     llog::info("color_enabled={}, configured={}, compiled_min_level={}",
         llog::default_console_sink()->isColorEnabled(),
         llog::is_configured(),
@@ -142,7 +142,7 @@ int main()
     }};
 
     llog::info<llog::rainbow>(
-        "=== Phase 2: Queued Mode (固定 PMR {} bytes / 零隐式堆分配 + App 自管线程) ===",
+        "=== Phase 2: Queued Mode (fixed PMR {} bytes, zero implicit heap allocs, app-owned thread) ===",
         req.m_size_in_bytes);
 
     {

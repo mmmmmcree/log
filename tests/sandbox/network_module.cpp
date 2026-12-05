@@ -10,10 +10,10 @@ void start_network_service()
 
     // Notice: this TU never configures log; it automatically inherits main()'s LogOptions.
     llog::debug("binding socket on \"0.0.0.0:8443\" (TLS 1.3)");
-    llog::info("network service ready — peer discovery \"enabled\" ({}ms)", 9);
+    llog::info("network service ready - peer discovery \"enabled\" ({}ms)", 9);
     llog::warn("peer \"edge-node-03\" latency elevated ({}ms)", 214);
     llog::error("handshake failed for \"192.168.1.42:9000\" (attempt {}/{})", 3, 3);
-    llog::info<llog::presets::k_rose_ice>("Rose-Ice 渐变横幅: network_module.cpp 独立编译单元输出");
+    llog::info<llog::presets::k_rose_ice>("Rose-Ice gradient banner from network_module.cpp translation unit");
 }
 
 void emit_network_burst(int count)
@@ -22,7 +22,7 @@ void emit_network_burst(int count)
 
     for (int i = 1; i <= count; ++i) {
         if (i == count) {
-            llog::info<llog::rainbow>("network burst {}/{} completed on \"eth0\" (彩虹完成标记)", i, count);
+            llog::info<llog::rainbow>("network burst {}/{} completed on \"eth0\" (rainbow marker)", i, count);
         } else {
             llog::info("network packet batch {}/{} forwarded to \"gateway-a\"", i, count);
         }
