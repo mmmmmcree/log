@@ -3,7 +3,6 @@
 
 #include "internal/runtime_config.h"
 
-#include <algorithm>
 #include <cerrno>
 #include <filesystem>
 #include <fstream>
@@ -16,10 +15,6 @@
 namespace lcf::log {
 
 namespace {
-
-constexpr std::size_t k_default_file_message_bytes = 512;
-constexpr std::size_t k_default_file_line_bytes = 2048;
-constexpr std::size_t k_file_section_extra_bytes = 256;
 
 std::filesystem::path utf8_to_fs_path(std::string_view utf8)
 {
@@ -44,8 +39,8 @@ public:
         std::pmr::memory_resource & resource) :
         m_stream(std::move(stream)),
         m_format(details::PmrFormatOptions::from_options(format, resource)),
-        m_line_buf(std::max<std::size_t>(32, max_line_bytes), '\0', &resource),
-        m_section_buf(std::max<std::size_t>(64, max_message_bytes) + k_file_section_extra_bytes, '\0', &resource),
+        m_line_buf(details::effective_line_buffer_bytes(max_line_bytes), '\0', &resource),
+        m_section_buf(details::effective_section_buffer_bytes(max_message_bytes), '\0', &resource),
         m_flush_on_write(flush_on_write)
     {
         this->setLevel(level);
@@ -86,8 +81,8 @@ StorageRequirements file_sink_storage_requirements(
     StorageRequirements req {};
     req += storage_for_shared<FileSinkImpl>();
     req += PmrFormatOptions::storage_requirements(options.getFormat());
-    req += storage_for_vector<char>(std::max<std::size_t>(32, max_line_bytes));
-    req += storage_for_vector<char>(std::max<std::size_t>(64, max_message_bytes) + k_file_section_extra_bytes);
+    req += storage_for_vector<char>(effective_line_buffer_bytes(max_line_bytes));
+    req += storage_for_vector<char>(effective_section_buffer_bytes(max_message_bytes));
     return req;
 }
 
@@ -142,7 +137,7 @@ std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink(
 {
     auto & resource = resource_p ? *resource_p : *std::pmr::get_default_resource();
     return details::try_make_file_sink_pmr(
-        std::move(options), k_default_file_message_bytes, k_default_file_line_bytes, resource);
+        std::move(options), details::k_default_sink_message_bytes, details::k_default_sink_line_bytes, resource);
 }
 
 } // namespace lcf::log

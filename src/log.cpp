@@ -34,6 +34,22 @@ public:
     }
 };
 
+std::shared_ptr<Logger> make_default_logger_sp()
+{
+    auto created = Logger::create(LogOptions {});
+    return created
+        ? std::make_shared<Logger>(std::move(*created))
+        : std::make_shared<Logger>("app");
+}
+
+void retire_logger(const std::shared_ptr<Logger> & logger_sp) noexcept
+{
+    if (not logger_sp) { return; }
+    logger_sp->setWakeTarget({});
+    logger_sp->requestStop();
+    (void)logger_sp->drainAll();
+}
+
 struct GlobalRegistry
 {
     std::mutex m_mutex;
@@ -41,15 +57,7 @@ struct GlobalRegistry
     std::vector<std::shared_ptr<Logger>> m_retired;
     std::atomic<bool> m_configured {false};
 
-    GlobalRegistry()
-    {
-        auto created = Logger::create(LogOptions {});
-        if (created) {
-            m_logger_sp = std::make_shared<Logger>(std::move(*created));
-        } else {
-            m_logger_sp = std::make_shared<Logger>("app");
-        }
-    }
+    GlobalRegistry() : m_logger_sp(make_default_logger_sp()) {}
 
     ~GlobalRegistry() noexcept
     {
@@ -101,11 +109,7 @@ std::error_code configure(LogOptions options) noexcept
             reg.m_configured.store(true, std::memory_order_release);
             if (previous_sp) { reg.m_retired.push_back(previous_sp); }
         }
-        if (previous_sp) {
-            previous_sp->setWakeTarget({});
-            previous_sp->requestStop();
-            (void)previous_sp->drainAll();
-        }
+        retire_logger(previous_sp);
         return {};
     } catch (const std::bad_alloc &) {
         return make_error_code(errc::out_of_memory);
@@ -123,23 +127,12 @@ void shutdown() noexcept
         std::scoped_lock lock {reg.m_mutex};
         current_sp = reg.m_logger_sp;
         retired.swap(reg.m_retired);
-        auto fallback = Logger::create(LogOptions {});
-        reg.m_logger_sp = fallback
-            ? std::make_shared<Logger>(std::move(*fallback))
-            : std::make_shared<Logger>("app");
+        reg.m_logger_sp = make_default_logger_sp();
         reg.m_configured.store(false, std::memory_order_release);
     }
-    if (current_sp) {
-        current_sp->setWakeTarget({});
-        current_sp->requestStop();
-        (void)current_sp->drainAll();
-    }
-    for (auto & old_sp : retired) {
-        if (old_sp) {
-            old_sp->setWakeTarget({});
-            old_sp->requestStop();
-            (void)old_sp->drainAll();
-        }
+    retire_logger(current_sp);
+    for (const auto & old_sp : retired) {
+        retire_logger(old_sp);
     }
 }
 

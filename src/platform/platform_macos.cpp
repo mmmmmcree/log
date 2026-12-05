@@ -3,22 +3,15 @@
 
 #include <cstdint>
 #include <pthread.h>
-#include <unistd.h>
 
 namespace lcf::log::platform {
 
 ConsoleCapabilities probe_console(ConsoleStream stream) noexcept
 {
     std::string_view term {};
-    ConsoleCapabilities caps = posix_details::probe_console_common(stream, term);
-    if (not caps.m_supports_ansi or caps.m_supports_truecolor) { return caps; }
-
-    // Legacy macOS Terminal.app defaults to 256-color rather than 24-bit TrueColor;
-    // keep auto-detection conservative there while honoring explicit ColorMode::eAlways.
-    if (posix_details::get_env_view("TERM_PROGRAM") == "Apple_Terminal") {
-        caps.m_supports_truecolor = false;
-    }
-    return caps;
+    // Keep auto-detection conservative on macOS: Terminal.app advertises xterm-256color
+    // without 24-bit TrueColor, while iTerm2/WezTerm/VS Code/Warp/Ghostty are matched in common.
+    return posix_details::probe_console_common(stream, term);
 }
 
 void write_console(ConsoleStream stream, std::string_view utf8_text, bool) noexcept

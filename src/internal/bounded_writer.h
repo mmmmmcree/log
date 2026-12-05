@@ -1,6 +1,5 @@
 #pragma once
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -95,10 +94,7 @@ public:
     }
 public:
     std::string_view view() const noexcept { return {m_data_p, m_size}; }
-    char * data() noexcept { return m_data_p; }
     std::size_t size() const noexcept { return m_size; }
-    std::size_t capacity() const noexcept { return m_capacity; }
-    std::size_t remaining() const noexcept { return m_capacity - m_size; }
     bool isTruncated() const noexcept { return m_truncated; }
 private:
     char * m_data_p = nullptr;

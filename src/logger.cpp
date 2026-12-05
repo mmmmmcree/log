@@ -21,7 +21,27 @@ namespace {
 
 constexpr std::size_t k_stack_format_cap = 1024;
 constexpr std::size_t k_inline_sink_snapshot_cap = 8;
-constexpr std::size_t k_min_line_bytes = 32;
+
+ConsoleSinkOptions resolve_console_options(const LogOptions & options)
+{
+    ConsoleSinkOptions resolved = *options.getConsoleOptions();
+    if (not resolved.hasCustomTheme() and options.hasTheme()) {
+        resolved.setTheme(*options.getTheme());
+    }
+    if (not resolved.hasCustomFormat() and options.hasFormat()) {
+        resolved.setFormat(*options.getFormat());
+    }
+    return resolved;
+}
+
+FileSinkOptions resolve_file_options(const LogOptions & options, const FileSinkOptions & raw_opt)
+{
+    FileSinkOptions resolved = raw_opt;
+    if (not resolved.hasCustomFormat() and options.hasFormat()) {
+        resolved.setFormat(*options.getFormat());
+    }
+    return resolved;
+}
 
 struct QueuedSlot
 {
@@ -231,6 +251,28 @@ struct Logger::Impl
         };
     }
 
+    void dispatchNow(
+        Record::clock_t::time_point timestamp,
+        Level level,
+        std::string_view message,
+        std::source_location location,
+        std::uint64_t thread_id,
+        TextStyle style,
+        std::span<const Rgb> custom_palette) noexcept
+    {
+        const Record record {
+            .m_timestamp = timestamp,
+            .m_level = level,
+            .m_logger_name = std::string_view {m_name.data(), m_name.size()},
+            .m_message = message,
+            .m_location = location,
+            .m_thread_id = thread_id,
+            .m_style = style,
+            .m_custom_palette = custom_palette,
+        };
+        this->dispatchToSinks(record);
+    }
+
     void submit(
         Record::clock_t::time_point timestamp,
         Level level,
@@ -241,17 +283,7 @@ struct Logger::Impl
         std::span<const Rgb> custom_palette) noexcept
     {
         if (m_dispatch_mode == DispatchMode::eSync) {
-            const Record record {
-                .m_timestamp = timestamp,
-                .m_level = level,
-                .m_logger_name = std::string_view {m_name.data(), m_name.size()},
-                .m_message = message,
-                .m_location = location,
-                .m_thread_id = thread_id,
-                .m_style = style,
-                .m_custom_palette = custom_palette,
-            };
-            this->dispatchToSinks(record);
+            this->dispatchNow(timestamp, level, message, location, thread_id, style, custom_palette);
             return;
         }
 
@@ -294,17 +326,7 @@ struct Logger::Impl
         }
 
         if (sync_fallback) {
-            const Record record {
-                .m_timestamp = timestamp,
-                .m_level = level,
-                .m_logger_name = std::string_view {m_name.data(), m_name.size()},
-                .m_message = message,
-                .m_location = location,
-                .m_thread_id = thread_id,
-                .m_style = style,
-                .m_custom_palette = custom_palette,
-            };
-            this->dispatchToSinks(record);
+            this->dispatchNow(timestamp, level, message, location, thread_id, style, custom_palette);
             return;
         }
         wake_target.wake();
@@ -416,22 +438,11 @@ StorageRequirements LogOptions::getStorageRequirements() const noexcept
     }
 
     if (m_console_options.has_value()) {
-        ConsoleSinkOptions resolved = *m_console_options;
-        if (not resolved.hasCustomTheme() and m_theme.has_value()) {
-            resolved.setTheme(*m_theme);
-        }
-        if (not resolved.hasCustomFormat() and m_format.has_value()) {
-            resolved.setFormat(*m_format);
-        }
-        req += details::console_sink_storage_requirements(resolved, max_msg, max_line);
+        req += details::console_sink_storage_requirements(resolve_console_options(*this), max_msg, max_line);
     }
 
     for (const auto & raw_file_opt : m_file_options) {
-        FileSinkOptions resolved = raw_file_opt;
-        if (not resolved.hasCustomFormat() and m_format.has_value()) {
-            resolved.setFormat(*m_format);
-        }
-        req += details::file_sink_storage_requirements(resolved, max_msg, max_line);
+        req += details::file_sink_storage_requirements(resolve_file_options(*this, raw_file_opt), max_msg, max_line);
     }
 
     return req;
@@ -442,7 +453,7 @@ std::expected<Logger, std::error_code> Logger::create(LogOptions options)
     if (options.getDispatchMode() == DispatchMode::eQueued and options.getQueueCapacity() == 0) {
         return std::unexpected(make_error_code(errc::invalid_queue_capacity));
     }
-    if (options.getMaxMessageBytes() == 0 or options.getMaxLineBytes() < k_min_line_bytes) {
+    if (options.getMaxMessageBytes() == 0 or options.getMaxLineBytes() < details::k_min_line_bytes) {
         return std::unexpected(make_error_code(errc::invalid_buffer_size));
     }
 
@@ -458,23 +469,14 @@ std::expected<Logger, std::error_code> Logger::create(LogOptions options)
         std::shared_ptr<ConsoleSink> console_sink_sp;
 
         if (options.hasConsole()) {
-            ConsoleSinkOptions console_opt = *options.getConsoleOptions();
-            if (not console_opt.hasCustomTheme() and options.hasTheme()) {
-                console_opt.setTheme(*options.getTheme());
-            }
-            if (not console_opt.hasCustomFormat() and options.hasFormat()) {
-                console_opt.setFormat(*options.getFormat());
-            }
-            console_sink_sp = details::make_console_sink_pmr(std::move(console_opt), max_msg, max_line, resource);
+            console_sink_sp = details::make_console_sink_pmr(
+                resolve_console_options(options), max_msg, max_line, resource);
             sinks.push_back(console_sink_sp);
         }
 
         for (const auto & raw_file_opt : options.getFileOptions()) {
-            FileSinkOptions file_opt = raw_file_opt;
-            if (not file_opt.hasCustomFormat() and options.hasFormat()) {
-                file_opt.setFormat(*options.getFormat());
-            }
-            auto file_sink = details::try_make_file_sink_pmr(std::move(file_opt), max_msg, max_line, resource);
+            auto file_sink = details::try_make_file_sink_pmr(
+                resolve_file_options(options, raw_file_opt), max_msg, max_line, resource);
             if (not file_sink) { return std::unexpected(file_sink.error()); }
             sinks.push_back(std::move(*file_sink));
         }

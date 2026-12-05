@@ -118,6 +118,15 @@ void emit_sgr_fg(SinkFn && append_sv, Rgb color, bool bold) noexcept
 }
 
 template <typename SinkFn>
+void emit_solid_impl(SinkFn && append_sv, std::string_view utf8_text, Rgb color, bool bold) noexcept
+{
+    if (utf8_text.empty()) { return; }
+    emit_sgr_fg(append_sv, color, bold);
+    append_sv(utf8_text);
+    append_sv("\x1b[0m");
+}
+
+template <typename SinkFn>
 void emit_gradient_impl(
     SinkFn && append_sv,
     std::string_view utf8_text,
@@ -129,9 +138,7 @@ void emit_gradient_impl(
     if (utf8_text.empty()) { return; }
     if (stops.empty()) { append_sv(utf8_text); return; }
     if (stops.size() == 1) {
-        emit_sgr_fg(append_sv, stops[0], bold);
-        append_sv(utf8_text);
-        append_sv("\x1b[0m");
+        emit_solid_impl(append_sv, utf8_text, stops[0], bold);
         return;
     }
 
@@ -194,11 +201,8 @@ namespace details {
 
 void append_color_ansi_to(BoundedWriter & out, std::string_view utf8_text, Rgb color, bool bold) noexcept
 {
-    if (utf8_text.empty()) { return; }
     auto sink = [&out](std::string_view sv) noexcept { out.append(sv); };
-    emit_sgr_fg(sink, color, bold);
-    out.append(utf8_text);
-    out.append("\x1b[0m");
+    emit_solid_impl(sink, utf8_text, color, bold);
 }
 
 void append_gradient_ansi_to(
@@ -242,9 +246,7 @@ std::string apply_color_ansi(std::string_view utf8_text, Rgb color, bool bold)
     std::string out;
     out.reserve(utf8_text.size() + 28);
     auto sink = [&out](std::string_view sv) { out.append(sv); };
-    emit_sgr_fg(sink, color, bold);
-    out.append(utf8_text);
-    out.append("\x1b[0m");
+    emit_solid_impl(sink, utf8_text, color, bold);
     return out;
 }
 

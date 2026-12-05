@@ -3,7 +3,6 @@
 #include "internal/runtime_config.h"
 #include "platform/platform.h"
 
-#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <memory_resource>
@@ -32,10 +31,6 @@ bool Sink::shouldLog(Level level) const noexcept
 
 namespace {
 
-constexpr std::size_t k_default_sink_message_bytes = 512;
-constexpr std::size_t k_default_sink_line_bytes = 2048;
-constexpr std::size_t k_section_extra_bytes = 256;
-
 platform::ConsoleStream to_platform_stream(ConsoleTarget target) noexcept
 {
     return target == ConsoleTarget::eStderr
@@ -55,8 +50,8 @@ public:
         m_stream(to_platform_stream(options.getTarget())),
         m_format(details::PmrFormatOptions::from_options(options.getFormat(), resource)),
         m_theme(details::PmrTheme::from_theme(options.getTheme(), resource)),
-        m_line_buf(std::max<std::size_t>(32, max_line_bytes), '\0', &resource),
-        m_section_buf(std::max<std::size_t>(64, max_message_bytes) + k_section_extra_bytes, '\0', &resource),
+        m_line_buf(details::effective_line_buffer_bytes(max_line_bytes), '\0', &resource),
+        m_section_buf(details::effective_section_buffer_bytes(max_message_bytes), '\0', &resource),
         m_color_mode(static_cast<std::uint8_t>(options.getColorMode()))
     {
         this->setLevel(options.getLevel());
@@ -173,8 +168,8 @@ StorageRequirements console_sink_storage_requirements(
     req += storage_for_shared<ConsoleSinkImpl>();
     req += PmrFormatOptions::storage_requirements(options.getFormat());
     req += PmrTheme::storage_requirements(options.getTheme());
-    req += storage_for_vector<char>(std::max<std::size_t>(32, max_line_bytes));
-    req += storage_for_vector<char>(std::max<std::size_t>(64, max_message_bytes) + k_section_extra_bytes);
+    req += storage_for_vector<char>(effective_line_buffer_bytes(max_line_bytes));
+    req += storage_for_vector<char>(effective_section_buffer_bytes(max_message_bytes));
     return req;
 }
 
@@ -197,7 +192,7 @@ std::shared_ptr<ConsoleSink> make_console_sink(
 {
     auto & resource = resource_p ? *resource_p : *std::pmr::get_default_resource();
     return details::make_console_sink_pmr(
-        std::move(options), k_default_sink_message_bytes, k_default_sink_line_bytes, resource);
+        std::move(options), details::k_default_sink_message_bytes, details::k_default_sink_line_bytes, resource);
 }
 
 std::shared_ptr<Sink> make_callback_sink(

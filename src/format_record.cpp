@@ -4,6 +4,7 @@
 #include "internal/runtime_config.h"
 #include "platform/platform.h"
 
+#include <algorithm>
 #include <format>
 #include <optional>
 #include <span>
@@ -319,6 +320,20 @@ ThemeView make_theme_view(const details::PmrTheme & theme) noexcept
     };
 }
 
+void append_text_with_optional_quoted_rainbow(
+    details::BoundedWriter & out,
+    std::string_view text,
+    std::optional<Rgb> base_color,
+    bool bold,
+    const ThemeView & theme) noexcept
+{
+    if (theme.m_rainbow_quoted_strings and not theme.m_rainbow_palette.empty()) {
+        append_quoted_rainbow(out, text, theme.m_rainbow_palette, base_color, bold);
+    } else {
+        append_with_optional_color(out, text, base_color, bold);
+    }
+}
+
 void append_message_ansi_to(
     details::BoundedWriter & out,
     std::string_view text,
@@ -355,11 +370,7 @@ void append_message_ansi_to(
             } else if (not theme.m_use_default_text_color) {
                 base_color = theme.m_text;
             }
-            if (theme.m_rainbow_quoted_strings and not theme.m_rainbow_palette.empty()) {
-                append_quoted_rainbow(out, text, theme.m_rainbow_palette, base_color, bold);
-            } else {
-                append_with_optional_color(out, text, base_color, bold);
-            }
+            append_text_with_optional_quoted_rainbow(out, text, base_color, bold, theme);
             return;
         }
         case SectionColorMode::eTerminalDefault:
@@ -369,11 +380,7 @@ void append_message_ansi_to(
             const std::optional<Rgb> base_color = section_palette.empty()
                 ? std::nullopt
                 : std::optional<Rgb> {section_palette.front()};
-            if (theme.m_rainbow_quoted_strings and not theme.m_rainbow_palette.empty()) {
-                append_quoted_rainbow(out, text, theme.m_rainbow_palette, base_color, bold);
-            } else {
-                append_with_optional_color(out, text, base_color, bold);
-            }
+            append_text_with_optional_quoted_rainbow(out, text, base_color, bold, theme);
             return;
         }
         case SectionColorMode::eGradient:
@@ -462,6 +469,87 @@ std::string_view finalize_line_buffer(
     return {full_buf.data(), len};
 }
 
+struct SectionFields
+{
+    SectionKind m_kind;
+    bool m_enabled;
+    std::string_view m_format;
+    SectionColorMode m_color_mode;
+    std::span<const Rgb> m_palette;
+    bool m_bold;
+};
+
+SectionFields read_section_fields(const SectionOptions & s, Level level) noexcept
+{
+    return SectionFields {
+        .m_kind = s.getKind(),
+        .m_enabled = s.isEnabled(),
+        .m_format = s.getFormat(),
+        .m_color_mode = s.getColorMode(),
+        .m_palette = s.getPalette(),
+        .m_bold = s.isBoldFor(level),
+    };
+}
+
+SectionFields read_section_fields(const details::PmrSectionOptions & s, Level level) noexcept
+{
+    return SectionFields {
+        .m_kind = s.m_kind,
+        .m_enabled = s.isEnabled(),
+        .m_format = {s.m_format.data(), s.m_format.size()},
+        .m_color_mode = s.m_color_mode,
+        .m_palette = s.m_palette,
+        .m_bold = s.isBoldFor(level),
+    };
+}
+
+template <typename SectionT>
+std::string_view render_record_into(
+    const Record & record,
+    std::string_view separator,
+    std::span<const SectionT> sections,
+    const ThemeView * theme_p,
+    std::span<char> line_buf,
+    std::span<char> section_buf) noexcept
+{
+    if (line_buf.empty()) { return {}; }
+    const bool ansi_mode = theme_p != nullptr;
+    // Reserve tail bytes for "\n" (plain) or "\x1b[0m\n" (ANSI truncation safety).
+    const std::size_t reserve_tail = ansi_mode ? 5u : 1u;
+    const std::size_t body_cap = line_buf.size() > reserve_tail ? line_buf.size() - reserve_tail : 0;
+    details::BoundedWriter out {line_buf.data(), body_cap};
+    details::BoundedWriter scratch {section_buf};
+
+    bool has_emitted = false;
+    bool saw_message = false;
+
+    for (const auto & raw_section : sections) {
+        const SectionFields sec = read_section_fields(raw_section, record.m_level);
+        if (sec.m_kind == SectionKind::eMessage) { saw_message = true; }
+        if (not sec.m_enabled) { continue; }
+        const std::string_view text = render_section_text_into(record, sec.m_kind, sec.m_format, scratch);
+        if (text.empty()) { continue; }
+        if (has_emitted and not separator.empty()) { out.append(separator); }
+        if (ansi_mode) {
+            append_section_ansi_to(out, text, record, sec.m_kind, sec.m_color_mode, sec.m_palette, sec.m_bold, *theme_p);
+        } else {
+            out.append(text);
+        }
+        has_emitted = true;
+    }
+
+    if (not saw_message and not record.m_message.empty()) {
+        if (has_emitted and not separator.empty()) { out.append(separator); }
+        if (ansi_mode) {
+            append_message_ansi_to(out, record.m_message, record, SectionColorMode::eAuto, {}, false, *theme_p);
+        } else {
+            out.append(record.m_message);
+        }
+    }
+
+    return finalize_line_buffer(line_buf, out, ansi_mode);
+}
+
 } // namespace
 
 namespace details {
@@ -472,32 +560,13 @@ std::string_view format_record_plain_into(
     std::span<char> line_buf,
     std::span<char> section_buf) noexcept
 {
-    if (line_buf.empty()) { return {}; }
-    const std::size_t body_cap = line_buf.size() > 1 ? line_buf.size() - 1 : 0;
-    BoundedWriter out {line_buf.data(), body_cap};
-    BoundedWriter scratch {section_buf};
-
-    const std::string_view separator {options.m_separator.data(), options.m_separator.size()};
-    bool has_emitted = false;
-    bool saw_message = false;
-
-    for (const auto & section : options.m_sections) {
-        if (section.m_kind == SectionKind::eMessage) { saw_message = true; }
-        if (not section.isEnabled()) { continue; }
-        const std::string_view fmt {section.m_format.data(), section.m_format.size()};
-        const std::string_view text = render_section_text_into(record, section.m_kind, fmt, scratch);
-        if (text.empty()) { continue; }
-        if (has_emitted and not separator.empty()) { out.append(separator); }
-        out.append(text);
-        has_emitted = true;
-    }
-
-    if (not saw_message and not record.m_message.empty()) {
-        if (has_emitted and not separator.empty()) { out.append(separator); }
-        out.append(record.m_message);
-    }
-
-    return finalize_line_buffer(line_buf, out, false);
+    return render_record_into(
+        record,
+        std::string_view {options.m_separator.data(), options.m_separator.size()},
+        std::span<const PmrSectionOptions> {options.m_sections},
+        nullptr,
+        line_buf,
+        section_buf);
 }
 
 std::string_view format_record_ansi_into(
@@ -507,105 +576,35 @@ std::string_view format_record_ansi_into(
     std::span<char> line_buf,
     std::span<char> section_buf) noexcept
 {
-    if (line_buf.empty()) { return {}; }
-    // Reserve 5 bytes at the end for "\x1b[0m\n" if truncation occurs mid-line.
-    const std::size_t body_cap = line_buf.size() > 5 ? line_buf.size() - 5 : 0;
-    BoundedWriter out {line_buf.data(), body_cap};
-    BoundedWriter scratch {section_buf};
     const ThemeView theme_view = make_theme_view(theme);
-
-    const std::string_view separator {options.m_separator.data(), options.m_separator.size()};
-    bool has_emitted = false;
-    bool saw_message = false;
-
-    for (const auto & section : options.m_sections) {
-        if (section.m_kind == SectionKind::eMessage) { saw_message = true; }
-        if (not section.isEnabled()) { continue; }
-        const std::string_view fmt {section.m_format.data(), section.m_format.size()};
-        const std::string_view text = render_section_text_into(record, section.m_kind, fmt, scratch);
-        if (text.empty()) { continue; }
-        if (has_emitted and not separator.empty()) { out.append(separator); }
-        append_section_ansi_to(
-            out, text, record, section.m_kind, section.m_color_mode,
-            section.m_palette, section.isBoldFor(record.m_level), theme_view);
-        has_emitted = true;
-    }
-
-    if (not saw_message and not record.m_message.empty()) {
-        if (has_emitted and not separator.empty()) { out.append(separator); }
-        append_message_ansi_to(out, record.m_message, record, SectionColorMode::eAuto, {}, false, theme_view);
-    }
-
-    return finalize_line_buffer(line_buf, out, true);
+    return render_record_into(
+        record,
+        std::string_view {options.m_separator.data(), options.m_separator.size()},
+        std::span<const PmrSectionOptions> {options.m_sections},
+        &theme_view,
+        line_buf,
+        section_buf);
 }
 
 } // namespace details
 
 std::string format_record_plain(const Record & record, const FormatOptions & options)
 {
-    const std::size_t line_cap = std::max<std::size_t>(512, record.m_message.size() + 256);
-    const std::size_t sec_cap = std::max<std::size_t>(256, record.m_message.size() + 128);
-    std::string line_storage(line_cap, '\0');
-    std::string sec_storage(sec_cap, '\0');
-
-    details::BoundedWriter out {line_storage.data(), line_storage.size() - 1};
-    details::BoundedWriter scratch {sec_storage.data(), sec_storage.size()};
-    const std::string_view separator = options.getSeparator();
-    bool has_emitted = false;
-    bool saw_message = false;
-
-    for (const auto & section : options.getSections()) {
-        if (section.getKind() == SectionKind::eMessage) { saw_message = true; }
-        if (not section.isEnabled()) { continue; }
-        const std::string_view text = render_section_text_into(record, section.getKind(), section.getFormat(), scratch);
-        if (text.empty()) { continue; }
-        if (has_emitted and not separator.empty()) { out.append(separator); }
-        out.append(text);
-        has_emitted = true;
-    }
-
-    if (not saw_message and not record.m_message.empty()) {
-        if (has_emitted and not separator.empty()) { out.append(separator); }
-        out.append(record.m_message);
-    }
-
-    const std::string_view rendered = finalize_line_buffer(line_storage, out, false);
+    std::string line_storage(std::max<std::size_t>(512, record.m_message.size() + 256), '\0');
+    std::string sec_storage(std::max<std::size_t>(256, record.m_message.size() + 128), '\0');
+    const std::string_view rendered = render_record_into(
+        record, options.getSeparator(), options.getSections(), nullptr, line_storage, sec_storage);
     line_storage.resize(rendered.size());
     return line_storage;
 }
 
 std::string format_record_ansi(const Record & record, const FormatOptions & options, const Theme & theme)
 {
-    const std::size_t line_cap = std::max<std::size_t>(2048, record.m_message.size() * 24 + 512);
-    const std::size_t sec_cap = std::max<std::size_t>(256, record.m_message.size() + 128);
-    std::string line_storage(line_cap, '\0');
-    std::string sec_storage(sec_cap, '\0');
-
-    details::BoundedWriter out {line_storage.data(), line_storage.size() - 5};
-    details::BoundedWriter scratch {sec_storage.data(), sec_storage.size()};
+    std::string line_storage(std::max<std::size_t>(2048, record.m_message.size() * 24 + 512), '\0');
+    std::string sec_storage(std::max<std::size_t>(256, record.m_message.size() + 128), '\0');
     const ThemeView theme_view = make_theme_view(theme);
-    const std::string_view separator = options.getSeparator();
-    bool has_emitted = false;
-    bool saw_message = false;
-
-    for (const auto & section : options.getSections()) {
-        if (section.getKind() == SectionKind::eMessage) { saw_message = true; }
-        if (not section.isEnabled()) { continue; }
-        const std::string_view text = render_section_text_into(record, section.getKind(), section.getFormat(), scratch);
-        if (text.empty()) { continue; }
-        if (has_emitted and not separator.empty()) { out.append(separator); }
-        append_section_ansi_to(
-            out, text, record, section.getKind(), section.getColorMode(),
-            section.getPalette(), section.isBoldFor(record.m_level), theme_view);
-        has_emitted = true;
-    }
-
-    if (not saw_message and not record.m_message.empty()) {
-        if (has_emitted and not separator.empty()) { out.append(separator); }
-        append_message_ansi_to(out, record.m_message, record, SectionColorMode::eAuto, {}, false, theme_view);
-    }
-
-    const std::string_view rendered = finalize_line_buffer(line_storage, out, true);
+    const std::string_view rendered = render_record_into(
+        record, options.getSeparator(), options.getSections(), &theme_view, line_storage, sec_storage);
     line_storage.resize(rendered.size());
     return line_storage;
 }

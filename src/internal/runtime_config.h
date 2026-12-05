@@ -24,6 +24,22 @@ namespace lcf::log::details {
 
 inline constexpr std::size_t k_shared_ctrl_overhead = 128;
 inline constexpr std::size_t k_pmr_alloc_slack = 64;
+inline constexpr std::size_t k_default_sink_message_bytes = 512;
+inline constexpr std::size_t k_default_sink_line_bytes = 2048;
+inline constexpr std::size_t k_min_line_bytes = 32;
+inline constexpr std::size_t k_min_section_message_bytes = 64;
+inline constexpr std::size_t k_section_extra_bytes = 256;
+
+constexpr std::size_t effective_line_buffer_bytes(std::size_t max_line_bytes) noexcept
+{
+    return max_line_bytes < k_min_line_bytes ? k_min_line_bytes : max_line_bytes;
+}
+
+constexpr std::size_t effective_section_buffer_bytes(std::size_t max_message_bytes) noexcept
+{
+    return (max_message_bytes < k_min_section_message_bytes ? k_min_section_message_bytes : max_message_bytes)
+        + k_section_extra_bytes;
+}
 
 template <typename T>
 constexpr StorageRequirements storage_for_shared() noexcept
@@ -53,10 +69,6 @@ struct PmrSectionOptions
     SectionColorMode m_color_mode = SectionColorMode::eAuto;
     std::pmr::vector<Rgb> m_palette;
     std::optional<bool> m_bold {};
-
-    explicit PmrSectionOptions(std::pmr::memory_resource * resource_p) :
-        m_format(resource_p),
-        m_palette(resource_p) {}
 
     PmrSectionOptions(const SectionOptions & src, std::pmr::memory_resource * resource_p) :
         m_kind(src.getKind()),
