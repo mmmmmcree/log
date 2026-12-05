@@ -2,19 +2,19 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Standalone C++23 compiled logging library (`lcf::log`, CMake target `LCFLog::log`) with zero third-party runtime dependencies (no `fmt`).
+Standalone C++23 compiled logging library (`lcf::log`, CMake target `LCFLog::log`) built solely on the C++ standard library with zero third-party runtime dependencies.
 
 ## Architecture & Highlights
 
-- **Pure C++23, zero `fmt`**: Uses `<format>` (compile-time format verification + `std::vformat_to` bounded formatting), `<source_location>`, `<expected>`, and `<memory_resource>`.
+- **Pure C++23 standard library**: Built on `<format>` (compile-time format verification + bounded `std::vformat_to`), `<source_location>`, `<expected>`, and `<memory_resource>`.
 - **Thin public headers**: `include/log/` keeps OS headers, `<fstream>`, `<filesystem>`, `<mutex>`, and `<thread>` strictly out of consumer translation units. Supports both static and `BUILD_SHARED_LIBS=ON` shared builds.
 - **Process-wide `LogOptions` configuration**: Configure sinks, level, theme, section layout, fixed PMR resource, dispatch mode, and wake target once in `main()` via `lcf::log::configure(std::move(options))`; every other `.cpp` translation unit simply calls `lcf::log::trace/debug/info/warn/error/critical`.
 - **Configurable optional sections (order, format, per-section color)**: Every section except `eMessage` (`eTimestamp`, `eThreadId`, `eLoggerName`, `eLevel`, `eSourceLocation`, `eLiteral`) is optional and fully customizable in `FormatOptions` / `SectionOptions`. By default, fixed-width metadata comes first and variable-length `(file:line)` sits at the end with its own distinct color.
 - **Compile-time no-op elimination**: Levels strictly below `LCF_LOG_ACTIVE_LEVEL` compile to empty `constexpr` functions (still verifying format strings at compile time while skipping `source_location` capture and runtime calls). Defaults to `TRACE` in Debug and `INFO` in Release (`NDEBUG`), so `log::trace` and `log::debug` compile out in Release; override via CMake `-DLCF_LOG_ACTIVE_LEVEL=DEBUG` or macro.
-- **Fixed `std::pmr::memory_resource` runtime (zero implicit heap allocations)**: `LogOptions` is moved at setup time and exposes `options.getStorageRequirements()` (mirroring `lcf::async::StorageRequirements`). The persistent `Logger` and built-in sinks pre-allocate all slabs, ring buffers, and formatting scratch buffers once from the provided `std::pmr::memory_resource` (works cleanly with `std::pmr::monotonic_buffer_resource(..., std::pmr::null_memory_resource())`).
-- **spdlog-like core API with NTTP color styles**: Keep the call surface minimal (`trace`, `debug`, `info`, `warn`, `error`, `critical`) and opt into solid colors or gradients via non-type template arguments (`info<lcf::log::green>(...)`, `info<"#3eb498">(...)`, `info<0x3eb498>(...)`, `info<lcf::log::rainbow>(...)`, `info<lcf::log::accent>(...)`, `warn<lcf::log::presets::k_rose_ice>(...)`).
-- **Color-trait presets folder**: Pure `constexpr` named solid colors (`lcf::log::green`, `red`, `cyan`, `mint`, ...) and gradient stop tables live under `include/log/presets/` (`k_prism_rainbow`, `k_violet_cyan`, `k_rose_ice`, `k_amber_coral`, `k_coral_crimson`, `make_neon_prism_theme()`).
-- **Zero internal threads (external-thread / `lcf::async`-service friendly)**: `lcf::log` never owns or spawns a `std::thread`. In `DispatchMode::eQueued`, producers enqueue into a bounded ring buffer and notify a borrowed `AnyWakeableRef`; the host app's thread or an `lcf::async` service drives `drive_one()` / `drive_batch()` / `drain_all()` with `can_wait()` / `is_idle()` / `request_stop()`.
+- **Fixed `std::pmr::memory_resource` runtime (zero implicit heap allocations)**: `LogOptions` is moved at setup time and exposes `options.getStorageRequirements()` to query exact backing storage needs. The persistent `Logger` and built-in sinks pre-allocate all slabs, ring buffers, and formatting scratch buffers once from the provided `std::pmr::memory_resource` (works cleanly with `std::pmr::monotonic_buffer_resource(..., std::pmr::null_memory_resource())`).
+- **Concise core API with NTTP color styles**: Keep the call surface minimal (`trace`, `debug`, `info`, `warn`, `error`, `critical`) and opt into solid colors or gradients via non-type template arguments (`info<lcf::log::green>(...)`, `info<"#3eb498">(...)`, `info<0x3eb498>(...)`, `info<lcf::log::rainbow>(...)`, `info<lcf::log::accent>(...)`, `warn<lcf::log::presets::k_rose_ice>(...)`).
+- **Color & theme presets**: Pure `constexpr` named solid colors (`lcf::log::green`, `red`, `cyan`, `mint`, ...) and gradient stop tables live under `include/log/presets/` (`k_prism_rainbow`, `k_violet_cyan`, `k_rose_ice`, `k_amber_coral`, `k_coral_crimson`, `make_neon_prism_theme()`).
+- **Zero internal threads (externally driven queued mode)**: `lcf::log` never owns or spawns a `std::thread`. In `DispatchMode::eQueued`, producers enqueue into a bounded ring buffer and notify a borrowed `AnyWakeableRef`; the host thread or event loop drives consumption via `drive_one()` / `drive_batch()` / `drain_all()` together with `can_wait()` / `is_idle()` / `request_stop()`.
 - **Cross-platform backends**: OS primitives are isolated in `src/platform/` with `platform_win32.cpp` (Windows), `platform_linux.cpp` (Linux), and `platform_macos.cpp` (macOS).
 
 ## Build & Run
@@ -56,8 +56,7 @@ int main()
     // Optional: back persistent Logger storage with a fixed PMR buffer.
     const auto req = options.getStorageRequirements();
     std::vector<std::byte> storage(req.m_size_in_bytes + req.m_alignment);
-    std::pmr::monotonic_buffer_resource pool {
-        storage.data(), storage.size(), std::pmr::null_memory_resource()};
+    std::pmr::monotonic_buffer_resource pool {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(pool);
 
     lcf::log::LogGuard guard; // shuts down before pool is destroyed
