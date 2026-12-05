@@ -1,6 +1,6 @@
 #pragma once
 
-#include <log/Sink.h>
+#include <log/sinks.h>
 #include <log/Theme.h>
 #include <log/declarations/enums.h>
 #include <log/declarations/structs.h>
@@ -9,6 +9,7 @@
 #include "BoundedWriter.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <expected>
 #include <memory>
@@ -247,10 +248,56 @@ void append_gradient_ansi_to(BoundedWriter & out, std::string_view utf8_text, st
 std::string_view format_record_plain_into(const Record & record, const PmrFormatOptions & options, std::span<char> line_buf, std::span<char> section_buf) noexcept;
 std::string_view format_record_ansi_into(const Record & record, const PmrFormatOptions & options, const PmrTheme & theme, std::span<char> line_buf, std::span<char> section_buf) noexcept;
 
-// Internal PMR sink constructors & exact storage-requirement queries.
-StorageRequirements console_sink_storage_requirements(const ConsoleSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept;
-StorageRequirements file_sink_storage_requirements(const FileSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept;
-std::shared_ptr<ConsoleSink> make_console_sink_pmr(ConsoleSinkOptions options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource);
-std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink_pmr(FileSinkOptions options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource);
+// Composable atomic level filter shared by built-in sinks.
+class SinkLevelFilter
+{
+public:
+    explicit SinkLevelFilter(Level level = Level::eTrace) noexcept : m_min_level(static_cast<std::uint8_t>(level)) {}
+    void setLevel(Level level) noexcept { m_min_level.store(static_cast<std::uint8_t>(level), std::memory_order_relaxed); }
+    Level getLevel() const noexcept { return static_cast<Level>(m_min_level.load(std::memory_order_relaxed)); }
+    bool shouldLog(Level level) const noexcept
+    {
+        const Level min_level = this->getLevel();
+        return level >= min_level and min_level != Level::eOff;
+    }
+private:
+    std::atomic<std::uint8_t> m_min_level {static_cast<std::uint8_t>(Level::eTrace)};
+};
+
+// Composable PMR format options and pre-allocated line/section scratch buffers shared by formatted sinks.
+struct SinkFormatBuffers
+{
+    PmrFormatOptions m_format;
+    std::pmr::vector<char> m_line_buf;
+    std::pmr::vector<char> m_section_buf;
+
+    SinkFormatBuffers(const FormatOptions & format, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
+        m_format(PmrFormatOptions::from_options(format, resource)),
+        m_line_buf(effective_line_buffer_bytes(max_line_bytes), '\0', &resource),
+        m_section_buf(effective_section_buffer_bytes(max_message_bytes), '\0', &resource) {}
+
+    void setFormat(const FormatOptions & format, std::pmr::memory_resource & resource) { m_format = PmrFormatOptions::from_options(format, resource); }
+    FormatOptions toFormatOptions() const { return m_format.toFormatOptions(); }
+    std::string_view formatPlain(const Record & record) noexcept { return format_record_plain_into(record, m_format, m_line_buf, m_section_buf); }
+    std::string_view formatAnsi(const Record & record, const PmrTheme & theme) noexcept { return format_record_ansi_into(record, m_format, theme, m_line_buf, m_section_buf); }
+
+    static StorageRequirements storage_requirements(const FormatOptions & format, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept
+    {
+        StorageRequirements req {};
+        req += PmrFormatOptions::storage_requirements(format);
+        req += storage_for_vector<char>(effective_line_buffer_bytes(max_line_bytes));
+        req += storage_for_vector<char>(effective_section_buffer_bytes(max_message_bytes));
+        return req;
+    }
+};
+
+// Internal PMR sink constructors & exact storage-requirement queries (friend of ConsoleSink / FileSink).
+struct SinkAccess
+{
+    static StorageRequirements console_storage_requirements(const ConsoleSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept;
+    static StorageRequirements file_storage_requirements(const FileSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept;
+    static ConsoleSink make_console_pmr(ConsoleSinkOptions options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource);
+    static std::expected<FileSink, std::error_code> try_make_file_pmr(FileSinkOptions options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource);
+};
 
 } // namespace lcf::log::details

@@ -1,7 +1,8 @@
 #pragma once
 
+#include <log/AnySink.h>
 #include <log/AnyWakeableRef.h>
-#include <log/Sink.h>
+#include <log/sinks.h>
 #include <log/config/macros.h>
 #include <log/declarations/concepts.h>
 #include <log/declarations/enums.h>
@@ -34,7 +35,7 @@ public:
     LCF_LOG_API static std::expected<Logger, std::error_code> create(LogOptions options);
 public:
     LCF_LOG_API ~Logger() noexcept;
-    LCF_LOG_API explicit Logger(std::string name, std::vector<std::shared_ptr<Sink>> sinks = {});
+    LCF_LOG_API explicit Logger(std::string name, std::vector<AnySink> sinks = {});
     Logger(const Logger &) = default;
     Logger(Logger &&) noexcept = default;
     Logger & operator=(const Logger &) = default;
@@ -45,9 +46,11 @@ public:
     LCF_LOG_API Level getLevel() const noexcept;
     LCF_LOG_API bool shouldLog(Level level) const noexcept;
     LCF_LOG_API DispatchMode getDispatchMode() const noexcept;
-    LCF_LOG_API std::shared_ptr<ConsoleSink> getConsoleSink() const noexcept;
+    LCF_LOG_API ConsoleSink getConsoleSink() const noexcept;
+    LCF_LOG_API FileSink getFileSink(std::size_t index = 0) const noexcept;
+    LCF_LOG_API std::size_t getFileSinkCount() const noexcept;
 
-    LCF_LOG_API void addSink(std::shared_ptr<Sink> sink_sp);
+    LCF_LOG_API void addSink(AnySink sink);
     LCF_LOG_API void clearSinks();
     LCF_LOG_API void flush() noexcept;
 

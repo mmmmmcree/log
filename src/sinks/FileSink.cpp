@@ -1,8 +1,9 @@
-#include <log/Sink.h>
+#include <log/sinks.h>
 #include <log/core/error.h>
 
 #include "internal/runtime_config.h"
 
+#include <atomic>
 #include <cerrno>
 #include <filesystem>
 #include <fstream>
@@ -18,56 +19,93 @@ namespace {
 
 std::filesystem::path utf8_to_fs_path(std::string_view utf8);
 
-class FileSinkImpl final : public Sink
+} // namespace
+
+struct FileSink::Impl
 {
-public:
-    FileSinkImpl(std::ofstream stream, const FormatOptions & format, bool flush_on_write, Level level, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
+    mutable std::mutex m_mutex;
+    std::pmr::memory_resource * m_resource_p = nullptr;
+    details::SinkLevelFilter m_filter;
+    std::pmr::string m_path;
+    std::ofstream m_stream;
+    details::SinkFormatBuffers m_buffers;
+    std::atomic<bool> m_flush_on_write {false};
+
+    Impl(std::string_view path, std::ofstream stream, const FormatOptions & format, bool flush_on_write, Level level, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
+        m_resource_p(&resource),
+        m_filter(level),
+        m_path(path.data(), path.size(), &resource),
         m_stream(std::move(stream)),
-        m_format(details::PmrFormatOptions::from_options(format, resource)),
-        m_line_buf(details::effective_line_buffer_bytes(max_line_bytes), '\0', &resource),
-        m_section_buf(details::effective_section_buffer_bytes(max_message_bytes), '\0', &resource),
-        m_flush_on_write(flush_on_write)
+        m_buffers(format, max_message_bytes, max_line_bytes, resource),
+        m_flush_on_write(flush_on_write) {}
+
+    void write(const Record & record)
     {
-        this->setLevel(level);
-    }
-public:
-    void write(const Record & record) override
-    {
-        if (not this->shouldLog(record.m_level)) { return; }
+        if (not m_filter.shouldLog(record.m_level)) { return; }
         std::scoped_lock lock {m_mutex};
-        const std::string_view line = details::format_record_plain_into(record, m_format, m_line_buf, m_section_buf);
+        const std::string_view line = m_buffers.formatPlain(record);
         m_stream.write(line.data(), static_cast<std::streamsize>(line.size()));
-        if (m_flush_on_write) { m_stream.flush(); }
+        if (m_flush_on_write.load(std::memory_order_relaxed)) { m_stream.flush(); }
     }
-    void flush() override
+
+    void flush()
     {
         std::scoped_lock lock {m_mutex};
         m_stream.flush();
     }
-private:
-    std::mutex m_mutex;
-    std::ofstream m_stream;
-    details::PmrFormatOptions m_format;
-    std::pmr::vector<char> m_line_buf;
-    std::pmr::vector<char> m_section_buf;
-    bool m_flush_on_write = false;
+
+    void setLevel(Level level) noexcept { m_filter.setLevel(level); }
+    Level getLevel() const noexcept { return m_filter.getLevel(); }
+    bool shouldLog(Level level) const noexcept { return m_filter.shouldLog(level); }
+    std::string_view getPath() const noexcept { return {m_path.data(), m_path.size()}; }
+
+    void setFormat(const FormatOptions & format)
+    {
+        std::scoped_lock lock {m_mutex};
+        m_buffers.setFormat(format, *m_resource_p);
+    }
+
+    FormatOptions getFormat() const
+    {
+        std::scoped_lock lock {m_mutex};
+        return m_buffers.toFormatOptions();
+    }
+
+    void setFlushOnWrite(bool flush_on_write) noexcept { m_flush_on_write.store(flush_on_write, std::memory_order_relaxed); }
+    bool flushesOnWrite() const noexcept { return m_flush_on_write.load(std::memory_order_relaxed); }
 };
 
-} // namespace
+std::expected<FileSink, std::error_code> FileSink::create(FileSinkOptions options, std::pmr::memory_resource * resource_p)
+{
+    auto & resource = resource_p ? *resource_p : *std::pmr::get_default_resource();
+    return details::SinkAccess::try_make_file_pmr(std::move(options), details::k_default_sink_message_bytes, details::k_default_sink_line_bytes, resource);
+}
+
+FileSink::~FileSink() noexcept = default;
+AnySink FileSink::toAnySink() const noexcept { return AnySink::from_shared(m_impl_sp); }
+void FileSink::write(const Record & record) { if (m_impl_sp) { m_impl_sp->write(record); } }
+void FileSink::flush() { if (m_impl_sp) { m_impl_sp->flush(); } }
+void FileSink::setLevel(Level level) noexcept { if (m_impl_sp) { m_impl_sp->setLevel(level); } }
+Level FileSink::getLevel() const noexcept { return m_impl_sp ? m_impl_sp->getLevel() : Level::eOff; }
+bool FileSink::shouldLog(Level level) const noexcept { return m_impl_sp and m_impl_sp->shouldLog(level); }
+std::string_view FileSink::getPath() const noexcept { return m_impl_sp ? m_impl_sp->getPath() : std::string_view {}; }
+void FileSink::setFormat(FormatOptions format) { if (m_impl_sp) { m_impl_sp->setFormat(format); } }
+FormatOptions FileSink::getFormat() const { return m_impl_sp ? m_impl_sp->getFormat() : FormatOptions::make_default_file(); }
+void FileSink::setFlushOnWrite(bool flush_on_write) noexcept { if (m_impl_sp) { m_impl_sp->setFlushOnWrite(flush_on_write); } }
+bool FileSink::flushesOnWrite() const noexcept { return m_impl_sp and m_impl_sp->flushesOnWrite(); }
 
 namespace details {
 
-StorageRequirements file_sink_storage_requirements(const FileSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept
+StorageRequirements SinkAccess::file_storage_requirements(const FileSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept
 {
     StorageRequirements req {};
-    req += storage_for_shared<FileSinkImpl>();
-    req += PmrFormatOptions::storage_requirements(options.getFormat());
-    req += storage_for_vector<char>(effective_line_buffer_bytes(max_line_bytes));
-    req += storage_for_vector<char>(effective_section_buffer_bytes(max_message_bytes));
+    req += storage_for_shared<FileSink::Impl>();
+    req += storage_for_string(options.getPath().size());
+    req += SinkFormatBuffers::storage_requirements(options.getFormat(), max_message_bytes, max_line_bytes);
     return req;
 }
 
-std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink_pmr(FileSinkOptions options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource)
+std::expected<FileSink, std::error_code> SinkAccess::try_make_file_pmr(FileSinkOptions options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource)
 {
     if (options.getPath().empty()) { return std::unexpected(make_error_code(errc::empty_file_path)); }
     const std::filesystem::path fs_path = utf8_to_fs_path(options.getPath());
@@ -82,8 +120,8 @@ std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink_pmr(Fil
         return std::unexpected(errno != 0 ? std::error_code {errno, std::generic_category()} : make_error_code(errc::file_open_failed));
     }
     try {
-        std::pmr::polymorphic_allocator<FileSinkImpl> alloc {&resource};
-        return std::allocate_shared<FileSinkImpl>(alloc, std::move(stream), options.getFormat(), options.flushesOnWrite(), options.getLevel(), max_message_bytes, max_line_bytes, resource);
+        std::pmr::polymorphic_allocator<FileSink::Impl> alloc {&resource};
+        return FileSink {std::allocate_shared<FileSink::Impl>(alloc, std::string_view {options.getPath()}, std::move(stream), options.getFormat(), options.flushesOnWrite(), options.getLevel(), max_message_bytes, max_line_bytes, resource)};
     } catch (const std::bad_alloc &) {
         return std::unexpected(make_error_code(errc::out_of_memory));
     }
@@ -91,10 +129,9 @@ std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink_pmr(Fil
 
 } // namespace details
 
-std::expected<std::shared_ptr<Sink>, std::error_code> try_make_file_sink(FileSinkOptions options, std::pmr::memory_resource * resource_p)
+std::expected<FileSink, std::error_code> try_make_file_sink(FileSinkOptions options, std::pmr::memory_resource * resource_p)
 {
-    auto & resource = resource_p ? *resource_p : *std::pmr::get_default_resource();
-    return details::try_make_file_sink_pmr(std::move(options), details::k_default_sink_message_bytes, details::k_default_sink_line_bytes, resource);
+    return FileSink::create(std::move(options), resource_p);
 }
 
 namespace {

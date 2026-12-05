@@ -130,7 +130,8 @@ Logger & default_logger()
     return *reg.m_logger_sp;
 }
 
-std::shared_ptr<ConsoleSink> default_console_sink() { return global_registry().acquireLogger()->getConsoleSink(); }
+ConsoleSink default_console_sink() { return global_registry().acquireLogger()->getConsoleSink(); }
+FileSink default_file_sink(std::size_t index) { return global_registry().acquireLogger()->getFileSink(index); }
 void set_level(Level level) noexcept { global_registry().acquireLogger()->setLevel(level); }
 void flush() noexcept { global_registry().acquireLogger()->flush(); }
 StepReport drive_one() noexcept { return global_registry().acquireLogger()->driveOne(); }

@@ -559,6 +559,11 @@ TEST(Sink, FileSinkWritesPlainTextWithoutAnsiAndHonorsCustomFormat)
     auto created = llog::Logger::create(std::move(options));
     ASSERT_TRUE(created.has_value()) << created.error().message();
     auto logger = std::move(*created);
+    ASSERT_EQ(logger.getFileSinkCount(), 1u);
+    auto file_sink = logger.getFileSink(0);
+    ASSERT_TRUE(static_cast<bool>(file_sink));
+    EXPECT_EQ(file_sink.getPath(), tmp_path.string());
+    EXPECT_TRUE(file_sink.flushesOnWrite());
 
     logger.info<llog::rainbow>("彩虹日志 \"quoted\" {}", 123);
     logger.error("plain error {}", "boom");
@@ -581,23 +586,73 @@ TEST(Sink, FileSinkWritesPlainTextWithoutAnsiAndHonorsCustomFormat)
 
 TEST(Sink, ConsoleSinkThemeFormatAndColorMode)
 {
-    auto console_sp = llog::make_console_sink(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eNever));
-    EXPECT_EQ(console_sp->getColorMode(), llog::ColorMode::eNever);
-    EXPECT_FALSE(console_sp->isColorEnabled());
+    auto console = llog::make_console_sink(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eNever));
+    ASSERT_TRUE(static_cast<bool>(console));
+    EXPECT_EQ(console.getColorMode(), llog::ColorMode::eNever);
+    EXPECT_FALSE(console.isColorEnabled());
 
-    console_sp->setColorMode(llog::ColorMode::eAlways);
-    EXPECT_EQ(console_sp->getColorMode(), llog::ColorMode::eAlways);
-    EXPECT_TRUE(console_sp->isColorEnabled());
+    console.setColorMode(llog::ColorMode::eAlways);
+    EXPECT_EQ(console.getColorMode(), llog::ColorMode::eAlways);
+    EXPECT_TRUE(console.isColorEnabled());
 
     auto custom = llog::presets::make_neon_prism_theme();
     custom.setRainbowQuotedStrings(true);
-    console_sp->setTheme(custom);
-    EXPECT_TRUE(console_sp->getTheme().hasRainbowQuotedStrings());
+    console.setTheme(custom);
+    EXPECT_TRUE(console.getTheme().hasRainbowQuotedStrings());
 
     auto fmt = llog::FormatOptions::make_default();
     fmt.setSectionFormat(llog::SectionKind::eSourceLocation, "@{}:{}");
-    console_sp->setFormat(fmt);
-    const auto * loc_p = console_sp->getFormat().findSection(llog::SectionKind::eSourceLocation);
+    console.setFormat(fmt);
+    const auto * loc_p = console.getFormat().findSection(llog::SectionKind::eSourceLocation);
     ASSERT_NE(loc_p, nullptr);
     EXPECT_EQ(loc_p->getFormat(), "@{}:{}");
+}
+
+TEST(Sink, CustomNonInheritedSinkViaAnySink)
+{
+    struct PlainSink
+    {
+        std::vector<std::string> * m_out_p;
+        int * m_flushes_p;
+        void write(const llog::Record & rec) { m_out_p->emplace_back(rec.m_message); }
+        void flush() { ++(*m_flushes_p); }
+    };
+
+    struct FilteringSink
+    {
+        std::vector<std::string> * m_out_p;
+        bool shouldLog(llog::Level level) const noexcept { return level >= llog::Level::eError; }
+        void write(const llog::Record & rec) { m_out_p->emplace_back(rec.m_message); }
+        void flush() {}
+    };
+
+    static_assert(llog::sink_c<PlainSink>);
+    static_assert(llog::sink_c<FilteringSink>);
+
+    std::vector<std::string> plain_msgs;
+    std::vector<std::string> filtered_msgs;
+    int flushes = 0;
+
+    llog::LogOptions options;
+    options.setLoggerName("custom_sink")
+        .setLevel(llog::Level::eTrace)
+        .disableConsole()
+        .addSink(PlainSink {&plain_msgs, &flushes})
+        .addSink(std::make_shared<FilteringSink>(FilteringSink {&filtered_msgs}));
+
+    auto created = llog::Logger::create(std::move(options));
+    ASSERT_TRUE(created.has_value());
+    auto logger = std::move(*created);
+
+    logger.info("info-msg");
+    logger.error("error-msg");
+    logger.flush();
+
+    ASSERT_EQ(plain_msgs.size(), 2u);
+    EXPECT_EQ(plain_msgs[0], "info-msg");
+    EXPECT_EQ(plain_msgs[1], "error-msg");
+    EXPECT_GE(flushes, 1);
+
+    ASSERT_EQ(filtered_msgs.size(), 1u);
+    EXPECT_EQ(filtered_msgs[0], "error-msg");
 }

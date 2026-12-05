@@ -1,9 +1,10 @@
 #pragma once
 
+#include <log/AnySink.h>
 #include <log/AnyWakeableRef.h>
 #include <log/LogGuard.h>
 #include <log/Logger.h>
-#include <log/Sink.h>
+#include <log/sinks.h>
 #include <log/Theme.h>
 #include <log/config/macros.h>
 #include <log/core/error.h>
@@ -34,7 +35,8 @@ LCF_LOG_API void shutdown() noexcept;
 LCF_LOG_API bool is_configured() noexcept;
 
 LCF_LOG_API Logger & default_logger();
-LCF_LOG_API std::shared_ptr<ConsoleSink> default_console_sink();
+LCF_LOG_API ConsoleSink default_console_sink();
+LCF_LOG_API FileSink default_file_sink(std::size_t index = 0);
 LCF_LOG_API void set_level(Level level) noexcept;
 LCF_LOG_API void flush() noexcept;
 

@@ -12,7 +12,7 @@ file(GLOB_RECURSE lib_headers CONFIGURE_DEPENDS
 set(lib_sources
     src/log.cpp
     src/Logger.cpp
-    src/sinks/Sink.cpp
+    src/sinks/CallbackSink.cpp
     src/sinks/ConsoleSink.cpp
     src/sinks/FileSink.cpp
     src/utils/ansi_color.cpp

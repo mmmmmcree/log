@@ -1,5 +1,6 @@
 #pragma once
 
+#include <log/AnySink.h>
 #include <log/AnyWakeableRef.h>
 #include <log/Theme.h>
 #include <log/config/macros.h>
@@ -22,8 +23,6 @@
 
 LCF_LOG_EXPORT
 namespace lcf::log {
-
-class Sink;
 
 class SectionOptions
 {
@@ -521,9 +520,9 @@ public:
     LogOptions & setConsole(ConsoleSinkOptions options) { m_console_options = std::move(options); return *this; }
     LogOptions & disableConsole() noexcept { m_console_options.reset(); return *this; }
     LogOptions & addFile(FileSinkOptions options) { m_file_options.push_back(std::move(options)); return *this; }
-    LogOptions & addSink(std::shared_ptr<Sink> sink_sp)
+    LogOptions & addSink(AnySink sink)
     {
-        if (sink_sp) { m_extra_sinks.push_back(std::move(sink_sp)); }
+        if (sink) { m_extra_sinks.push_back(std::move(sink)); }
         return *this;
     }
 public:
@@ -548,7 +547,7 @@ public:
     bool hasConsole() const noexcept { return m_console_options.has_value(); }
     const std::optional<ConsoleSinkOptions> & getConsoleOptions() const noexcept { return m_console_options; }
     std::span<const FileSinkOptions> getFileOptions() const noexcept { return m_file_options; }
-    std::span<const std::shared_ptr<Sink>> getExtraSinks() const noexcept { return m_extra_sinks; }
+    std::span<const AnySink> getExtraSinks() const noexcept { return m_extra_sinks; }
 private:
     std::string m_logger_name = "app";
     Level m_level = Level::eInfo;
@@ -565,7 +564,7 @@ private:
     std::optional<FormatOptions> m_format {};
     std::optional<ConsoleSinkOptions> m_console_options {ConsoleSinkOptions {}};
     std::vector<FileSinkOptions> m_file_options {};
-    std::vector<std::shared_ptr<Sink>> m_extra_sinks {};
+    std::vector<AnySink> m_extra_sinks {};
 };
 
 } // namespace lcf::log

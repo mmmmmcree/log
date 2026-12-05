@@ -73,7 +73,7 @@ int main()
 
     llog::info<llog::rainbow>("=== Phase 1: Sync Mode (configured in main(), app-wide; trailing source_location) ===");
     llog::info("color_enabled={}, configured={}, compiled_min_level={}",
-        llog::default_console_sink()->isColorEnabled(),
+        llog::default_console_sink().isColorEnabled(),
         llog::is_configured(),
         llog::level_name(llog::k_compiled_min_level));
 
