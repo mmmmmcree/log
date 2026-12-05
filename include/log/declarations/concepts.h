@@ -12,6 +12,7 @@ LCF_LOG_EXPORT
 namespace lcf::log {
 
 struct Rgb;
+struct ColorStyle;
 
 // Mirrors lcf::async::notify::wakeable_c so any async EventContext / notifier plugs in directly.
 template <typename Wakeable>
@@ -30,7 +31,8 @@ struct is_rgb_array<std::array<Rgb, N>> : std::bool_constant<(N > 0)> {};
 } // namespace details
 
 template <typename Style>
-concept color_style_c = std::same_as<std::remove_cv_t<Style>, TextStyle>
+concept color_style_c = std::same_as<std::remove_cv_t<Style>, ColorStyle>
+    or std::same_as<std::remove_cv_t<Style>, TextStyle>
     or std::same_as<std::remove_cv_t<Style>, Rgb>
     or details::is_rgb_array<std::remove_cv_t<Style>>::value;
 

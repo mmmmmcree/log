@@ -84,24 +84,19 @@ public:
         TextStyle style = TextStyle::eDefault,
         std::span<const Rgb> custom_palette = {});
 public:
-    template <auto Style = TextStyle::eDefault, typename... Args>
-    requires color_style_c<decltype(Style)>
+    template <ColorStyle Style = default_style, typename... Args>
     void log(Level level, std::type_identity_t<FormatLocation<Args...>> fl, Args &&... args)
     {
         if (not is_compiled_level(level) or not this->shouldLog(level)) { return; }
-        if constexpr (std::same_as<std::remove_cv_t<decltype(Style)>, TextStyle>) {
-            this->logVFormat(level, fl.m_location, fl.m_format.get(), std::make_format_args(args...), Style, {});
-        } else if constexpr (std::same_as<std::remove_cv_t<decltype(Style)>, Rgb>) {
-            static constexpr std::array<Rgb, 1> k_single {Style};
-            this->logVFormat(level, fl.m_location, fl.m_format.get(), std::make_format_args(args...), TextStyle::eDefault, k_single);
+        if constexpr (Style.m_stop_count == 0) {
+            this->logVFormat(level, fl.m_location, fl.m_format.get(), std::make_format_args(args...), Style.m_style, {});
         } else {
-            static constexpr auto k_stops = Style;
+            static constexpr auto k_stops = Style.template toArray<Style.m_stop_count>();
             this->logVFormat(level, fl.m_location, fl.m_format.get(), std::make_format_args(args...), TextStyle::eDefault, k_stops);
         }
     }
 
-    template <auto Style = TextStyle::eDefault, typename... Args>
-    requires color_style_c<decltype(Style)>
+    template <ColorStyle Style = default_style, typename... Args>
     constexpr void trace(
         [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eTrace, Args...>> fl,
         [[maybe_unused]] Args &&... args)
@@ -111,8 +106,7 @@ public:
         }
     }
 
-    template <auto Style = TextStyle::eDefault, typename... Args>
-    requires color_style_c<decltype(Style)>
+    template <ColorStyle Style = default_style, typename... Args>
     constexpr void debug(
         [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eDebug, Args...>> fl,
         [[maybe_unused]] Args &&... args)
@@ -122,8 +116,7 @@ public:
         }
     }
 
-    template <auto Style = TextStyle::eDefault, typename... Args>
-    requires color_style_c<decltype(Style)>
+    template <ColorStyle Style = default_style, typename... Args>
     constexpr void info(
         [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eInfo, Args...>> fl,
         [[maybe_unused]] Args &&... args)
@@ -133,8 +126,7 @@ public:
         }
     }
 
-    template <auto Style = TextStyle::eDefault, typename... Args>
-    requires color_style_c<decltype(Style)>
+    template <ColorStyle Style = default_style, typename... Args>
     constexpr void warn(
         [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eWarn, Args...>> fl,
         [[maybe_unused]] Args &&... args)
@@ -144,8 +136,7 @@ public:
         }
     }
 
-    template <auto Style = TextStyle::eDefault, typename... Args>
-    requires color_style_c<decltype(Style)>
+    template <ColorStyle Style = default_style, typename... Args>
     constexpr void error(
         [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eError, Args...>> fl,
         [[maybe_unused]] Args &&... args)
@@ -155,8 +146,7 @@ public:
         }
     }
 
-    template <auto Style = TextStyle::eDefault, typename... Args>
-    requires color_style_c<decltype(Style)>
+    template <ColorStyle Style = default_style, typename... Args>
     constexpr void critical(
         [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eCritical, Args...>> fl,
         [[maybe_unused]] Args &&... args)

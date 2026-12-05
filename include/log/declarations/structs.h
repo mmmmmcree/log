@@ -5,6 +5,7 @@
 #include <log/declarations/enums.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <concepts>
 #include <cstddef>
@@ -38,6 +39,120 @@ constexpr Rgb rgb(std::uint32_t hex) noexcept
         static_cast<std::uint8_t>(hex & 0xFFu),
     };
 }
+
+namespace details {
+
+// Non-constexpr sentinel declarations produce clear compile-time diagnostics in consteval parsers.
+void invalid_hex_color_literal();
+void invalid_hex_color_value();
+
+consteval std::uint8_t parse_hex_nibble(char ch)
+{
+    if (ch >= '0' and ch <= '9') { return static_cast<std::uint8_t>(ch - '0'); }
+    if (ch >= 'a' and ch <= 'f') { return static_cast<std::uint8_t>(10 + (ch - 'a')); }
+    if (ch >= 'A' and ch <= 'F') { return static_cast<std::uint8_t>(10 + (ch - 'A')); }
+    invalid_hex_color_literal();
+    return 0;
+}
+
+template <std::size_t N>
+consteval Rgb parse_hex_rgb_literal(const char (&hex_str)[N])
+{
+    if (N < 2 or hex_str[N - 1] != '\0') { invalid_hex_color_literal(); }
+    std::size_t start = 0;
+    std::size_t len = N - 1;
+    if (hex_str[0] == '#') {
+        start = 1;
+        --len;
+    }
+    if (len == 6) {
+        const auto r = static_cast<std::uint8_t>((parse_hex_nibble(hex_str[start + 0]) << 4) | parse_hex_nibble(hex_str[start + 1]));
+        const auto g = static_cast<std::uint8_t>((parse_hex_nibble(hex_str[start + 2]) << 4) | parse_hex_nibble(hex_str[start + 3]));
+        const auto b = static_cast<std::uint8_t>((parse_hex_nibble(hex_str[start + 4]) << 4) | parse_hex_nibble(hex_str[start + 5]));
+        return Rgb {r, g, b};
+    }
+    if (len == 3) {
+        const auto r = static_cast<std::uint8_t>(parse_hex_nibble(hex_str[start + 0]) * 17u);
+        const auto g = static_cast<std::uint8_t>(parse_hex_nibble(hex_str[start + 1]) * 17u);
+        const auto b = static_cast<std::uint8_t>(parse_hex_nibble(hex_str[start + 2]) * 17u);
+        return Rgb {r, g, b};
+    }
+    invalid_hex_color_literal();
+    return Rgb {};
+}
+
+template <std::integral Int>
+consteval Rgb parse_hex_rgb_int(Int value)
+{
+    if constexpr (std::signed_integral<Int>) {
+        if (value < 0) { invalid_hex_color_value(); }
+    }
+    const auto u = static_cast<std::uint64_t>(value);
+    if (u > 0xFFFFFFu) { invalid_hex_color_value(); }
+    return rgb(static_cast<std::uint32_t>(u));
+}
+
+} // namespace details
+
+// Compile-time CSS hex color parser: rgb("#3eb498"), rgb("3eb498"), rgb("#3eb").
+template <std::size_t N>
+consteval Rgb rgb(const char (&hex_str)[N])
+{
+    return details::parse_hex_rgb_literal(hex_str);
+}
+
+// Structural NTTP wrapper accepting:
+//   - TextStyle tags:        info<rainbow>(...), info<accent>(...)
+//   - Named/solid Rgb:       info<green>(...), info<rgb(0x3EB498)>(...)
+//   - Hex string literals:   info<"#3eb498">(...), info<"#3eb">(...)
+//   - 24-bit hex integers:   info<0x3eb498>(...)
+//   - Gradient stop arrays:  info<presets::k_rose_ice>(...)
+struct ColorStyle
+{
+    static constexpr std::size_t k_max_stops = 16;
+
+    TextStyle m_style = TextStyle::eDefault;
+    std::size_t m_stop_count = 0;
+    Rgb m_stops[k_max_stops] {};
+
+    consteval ColorStyle(TextStyle style = TextStyle::eDefault) noexcept :
+        m_style(style) {}
+
+    consteval ColorStyle(Rgb color) noexcept :
+        m_style(TextStyle::eDefault),
+        m_stop_count(1),
+        m_stops {color} {}
+
+    template <std::integral Int>
+    requires (not std::same_as<std::remove_cv_t<Int>, bool>)
+    consteval ColorStyle(Int hex_rgb) :
+        m_style(TextStyle::eDefault),
+        m_stop_count(1),
+        m_stops {details::parse_hex_rgb_int(hex_rgb)} {}
+
+    template <std::size_t N>
+    consteval ColorStyle(const char (&hex_str)[N]) :
+        m_style(TextStyle::eDefault),
+        m_stop_count(1),
+        m_stops {details::parse_hex_rgb_literal(hex_str)} {}
+
+    template <std::size_t N>
+    requires (N > 0 and N <= k_max_stops)
+    consteval ColorStyle(const std::array<Rgb, N> & stops) noexcept :
+        m_style(TextStyle::eDefault),
+        m_stop_count(N)
+    {
+        for (std::size_t i = 0; i < N; ++i) { m_stops[i] = stops[i]; }
+    }
+
+    template <std::size_t N>
+    consteval std::array<Rgb, N> toArray() const noexcept
+    {
+        std::array<Rgb, N> out {};
+        for (std::size_t i = 0; i < N; ++i) { out[i] = m_stops[i]; }
+        return out;
+    }
+};
 
 using Palette = std::vector<Rgb>;
 

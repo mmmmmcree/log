@@ -60,16 +60,14 @@ public:
     LogGuard & operator=(LogGuard &&) = delete;
 };
 
-template <auto Style = TextStyle::eDefault, typename... Args>
-requires color_style_c<decltype(Style)>
+template <ColorStyle Style = default_style, typename... Args>
 void log(Level level, std::type_identity_t<FormatLocation<Args...>> fl, Args &&... args)
 {
     if (not is_compiled_level(level)) { return; }
     default_logger().log<Style, Args...>(level, fl, std::forward<Args>(args)...);
 }
 
-template <auto Style = TextStyle::eDefault, typename... Args>
-requires color_style_c<decltype(Style)>
+template <ColorStyle Style = default_style, typename... Args>
 constexpr void trace(
     [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eTrace, Args...>> fl,
     [[maybe_unused]] Args &&... args)
@@ -79,8 +77,7 @@ constexpr void trace(
     }
 }
 
-template <auto Style = TextStyle::eDefault, typename... Args>
-requires color_style_c<decltype(Style)>
+template <ColorStyle Style = default_style, typename... Args>
 constexpr void debug(
     [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eDebug, Args...>> fl,
     [[maybe_unused]] Args &&... args)
@@ -90,8 +87,7 @@ constexpr void debug(
     }
 }
 
-template <auto Style = TextStyle::eDefault, typename... Args>
-requires color_style_c<decltype(Style)>
+template <ColorStyle Style = default_style, typename... Args>
 constexpr void info(
     [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eInfo, Args...>> fl,
     [[maybe_unused]] Args &&... args)
@@ -101,8 +97,7 @@ constexpr void info(
     }
 }
 
-template <auto Style = TextStyle::eDefault, typename... Args>
-requires color_style_c<decltype(Style)>
+template <ColorStyle Style = default_style, typename... Args>
 constexpr void warn(
     [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eWarn, Args...>> fl,
     [[maybe_unused]] Args &&... args)
@@ -112,8 +107,7 @@ constexpr void warn(
     }
 }
 
-template <auto Style = TextStyle::eDefault, typename... Args>
-requires color_style_c<decltype(Style)>
+template <ColorStyle Style = default_style, typename... Args>
 constexpr void error(
     [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eError, Args...>> fl,
     [[maybe_unused]] Args &&... args)
@@ -123,8 +117,7 @@ constexpr void error(
     }
 }
 
-template <auto Style = TextStyle::eDefault, typename... Args>
-requires color_style_c<decltype(Style)>
+template <ColorStyle Style = default_style, typename... Args>
 constexpr void critical(
     [[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eCritical, Args...>> fl,
     [[maybe_unused]] Args &&... args)

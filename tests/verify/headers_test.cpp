@@ -397,8 +397,12 @@ TEST(Logger, NttpStylesLevelFilteringAndSourceLocation)
     logger.info<llog::accent>("accent {}", 7);
     logger.error<llog::presets::k_rose_ice>("preset stops");
     logger.critical<llog::rgb(0x72E3B2)>("single rgb");
+    logger.info<llog::green>("named green");
+    logger.info<"#3eb498">("hex string literal");
+    logger.info<"#3eb">("hex short literal");
+    logger.info<0x3eb498>("hex int literal");
 
-    ASSERT_EQ(records.size(), 5u);
+    ASSERT_EQ(records.size(), 9u);
     EXPECT_EQ(records[0].m_level, llog::Level::eInfo);
     EXPECT_EQ(records[0].m_logger_name, "engine");
     EXPECT_EQ(records[0].m_message, "hello world #42");
@@ -418,6 +422,31 @@ TEST(Logger, NttpStylesLevelFilteringAndSourceLocation)
 
     EXPECT_EQ(records[4].m_custom_stop_count, 1u);
     EXPECT_EQ(records[4].m_first_custom_stop, llog::rgb(0x72E3B2));
+
+    EXPECT_EQ(records[5].m_custom_stop_count, 1u);
+    EXPECT_EQ(records[5].m_first_custom_stop, llog::colors::green);
+
+    EXPECT_EQ(records[6].m_custom_stop_count, 1u);
+    EXPECT_EQ(records[6].m_first_custom_stop, (llog::Rgb {0x3E, 0xB4, 0x98}));
+
+    EXPECT_EQ(records[7].m_custom_stop_count, 1u);
+    EXPECT_EQ(records[7].m_first_custom_stop, (llog::Rgb {0x33, 0xEE, 0xBB}));
+
+    EXPECT_EQ(records[8].m_custom_stop_count, 1u);
+    EXPECT_EQ(records[8].m_first_custom_stop, llog::rgb("#3eb498"));
+
+    // Verify compile-time rgb("#hex") and single-stop ANSI rendering.
+    static_assert(llog::rgb("#3eb498") == llog::Rgb {62, 180, 152});
+    static_assert(llog::rgb("3EB498") == llog::Rgb {62, 180, 152});
+    static_assert(llog::rgb("#3eb") == llog::Rgb {0x33, 0xEE, 0xBB});
+    const std::array<llog::Rgb, 1> single_mint {llog::rgb("#3eb498")};
+    llog::Record ansi_rec {
+        .m_level = llog::Level::eInfo,
+        .m_message = "mint text",
+        .m_custom_palette = single_mint,
+    };
+    const std::string ansi_line = llog::format_record_ansi(ansi_rec);
+    EXPECT_NE(ansi_line.find("\x1b[38;2;62;180;152mmint text\x1b[0m"), std::string::npos);
 }
 
 TEST(Logger, QueuedDispatchWakeableDriveOneAndOverflow)
