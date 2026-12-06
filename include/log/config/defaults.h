@@ -13,6 +13,7 @@ inline constexpr std::string_view k_default_logger_name = "app";
 inline constexpr std::string_view k_default_separator = " ";
 inline constexpr Level k_default_level = Level::eInfo;
 inline constexpr Level k_default_sink_level = Level::eTrace;
+inline constexpr Level k_default_file_flush_level = Level::eError;
 inline constexpr DispatchMode k_default_dispatch_mode = DispatchMode::eSync;
 inline constexpr OverflowPolicy k_default_overflow_policy = OverflowPolicy::eDropOldest;
 inline constexpr std::size_t k_default_queue_capacity = 1024;

@@ -71,7 +71,8 @@ void flush_console(ConsoleStream stream) noexcept
 {
     HANDLE handle = resolve_handle(stream);
     if (handle == INVALID_HANDLE_VALUE or handle == nullptr) { return; }
-    if (GetFileType(handle) != FILE_TYPE_CHAR) { FlushFileBuffers(handle); }
+    // Only flush real disk files: FlushFileBuffers on a pipe blocks until the reader drains it.
+    if (GetFileType(handle) == FILE_TYPE_DISK) { FlushFileBuffers(handle); }
 }
 
 std::uint64_t current_thread_id() noexcept

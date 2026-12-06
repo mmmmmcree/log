@@ -138,6 +138,7 @@ Logger & default_logger()
 ConsoleSink default_console_sink() { return global_registry().acquireLogger()->getConsoleSink(); }
 FileSink default_file_sink(std::size_t index) { return global_registry().acquireLogger()->getFileSink(index); }
 void set_level(Level level) noexcept { global_registry().acquireLogger()->setLevel(level); }
+void set_flush_level(Level level) noexcept { global_registry().acquireLogger()->setFlushLevel(level); }
 void flush() noexcept { global_registry().acquireLogger()->flush(); }
 StepReport drive_one() noexcept { return global_registry().acquireLogger()->driveOne(); }
 StepReport drive_batch(std::size_t max_count) noexcept { return global_registry().acquireLogger()->driveBatch(max_count); }

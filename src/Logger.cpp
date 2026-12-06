@@ -53,6 +53,7 @@ struct Logger::Impl
         ConsoleSink m_console_sink {};
         std::span<const FileSink> m_file_sinks {};
         Level m_level = config::k_default_level;
+        Level m_flush_level = Level::eOff;
         DispatchMode m_dispatch_mode = config::k_default_dispatch_mode;
         std::size_t m_queue_capacity = 0;
         std::size_t m_batch_capacity = 0;
@@ -92,6 +93,7 @@ struct Logger::Impl
     std::size_t m_max_message_bytes = config::k_default_max_message_bytes;
     std::size_t m_batch_capacity = 0;
     std::atomic<std::uint8_t> m_min_level {static_cast<std::uint8_t>(config::k_default_level)};
+    std::atomic<std::uint8_t> m_flush_level {static_cast<std::uint8_t>(Level::eOff)};
 
     mutable std::mutex m_sinks_mutex;
     std::pmr::vector<AnySink> m_sinks;
@@ -127,6 +129,7 @@ Logger::Impl::Impl(std::pmr::memory_resource & resource, Config cfg) :
     m_max_message_bytes(cfg.m_max_message_bytes),
     m_batch_capacity(cfg.m_batch_capacity),
     m_min_level(static_cast<std::uint8_t>(cfg.m_level)),
+    m_flush_level(static_cast<std::uint8_t>(cfg.m_flush_level)),
     m_sinks(&resource),
     m_console_sink(std::move(cfg.m_console_sink)),
     m_file_sinks(&resource),
@@ -196,10 +199,14 @@ Record Logger::Impl::makeRecord(Level level, std::string_view message, std::sour
 
 void Logger::Impl::dispatchToSinks(const Record & record) noexcept
 {
-    this->forEachSink([&record](const AnySink & sink) noexcept {
+    const Level flush_level = static_cast<Level>(m_flush_level.load(std::memory_order_relaxed));
+    const bool auto_flush = (flush_level != Level::eOff and record.m_level >= flush_level);
+    this->forEachSink([&record, auto_flush](const AnySink & sink) noexcept {
         if (not sink.shouldLog(record.m_level)) { return; }
-        try { sink.write(record); }
-        catch (...) {}
+        try {
+            sink.write(record);
+            if (auto_flush) { sink.flush(); }
+        } catch (...) {}
     });
 }
 
@@ -408,6 +415,7 @@ std::expected<Logger, std::error_code> Logger::create(LogOptions options)
             .m_console_sink = std::move(console_sink),
             .m_file_sinks = file_sinks,
             .m_level = options.getLevel(),
+            .m_flush_level = options.getFlushLevel().value_or(Level::eOff),
             .m_dispatch_mode = options.getDispatchMode(),
             .m_queue_capacity = options.getQueueCapacity(),
             .m_batch_capacity = batch_cap,
@@ -434,6 +442,19 @@ Logger::~Logger() noexcept = default;
 std::string_view Logger::getName() const noexcept { return m_impl_sp ? std::string_view {m_impl_sp->m_name.data(), m_impl_sp->m_name.size()} : std::string_view {}; }
 void Logger::setLevel(Level level) noexcept { if (m_impl_sp) { m_impl_sp->m_min_level.store(static_cast<std::uint8_t>(level), std::memory_order_relaxed); } }
 Level Logger::getLevel() const noexcept { return m_impl_sp ? static_cast<Level>(m_impl_sp->m_min_level.load(std::memory_order_relaxed)) : Level::eOff; }
+
+void Logger::setFlushLevel(Level level) noexcept
+{
+    if (not m_impl_sp) { return; }
+    m_impl_sp->m_flush_level.store(static_cast<std::uint8_t>(level), std::memory_order_relaxed);
+    std::scoped_lock lock {m_impl_sp->m_sinks_mutex};
+    for (auto & file_sink : m_impl_sp->m_file_sinks) { file_sink.setFlushLevel(level); }
+}
+
+Level Logger::getFlushLevel() const noexcept
+{
+    return m_impl_sp ? static_cast<Level>(m_impl_sp->m_flush_level.load(std::memory_order_relaxed)) : Level::eOff;
+}
 
 bool Logger::shouldLog(Level level) const noexcept
 {
@@ -556,10 +577,11 @@ ConsoleSinkOptions resolve_console_options(const LogOptions & options)
     return resolved;
 }
 
-FileSinkOptions resolve_file_options(const LogOptions & options, const FileSinkOptions & raw_opt)
+FileSinkOptions resolve_file_options(const LogOptions & options, const FileSinkOptions & raw_options)
 {
-    FileSinkOptions resolved = raw_opt;
+    FileSinkOptions resolved = raw_options;
     if (not resolved.hasCustomFormat() and options.hasFormat()) { resolved.setFormat(*options.getFormat()); }
+    if (not resolved.hasCustomFlushLevel() and options.hasFlushLevel()) { resolved.setFlushLevel(*options.getFlushLevel()); }
     return resolved;
 }
 

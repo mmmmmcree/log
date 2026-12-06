@@ -35,6 +35,7 @@ LCF_LOG_API Logger & default_logger();
 LCF_LOG_API ConsoleSink default_console_sink();
 LCF_LOG_API FileSink default_file_sink(std::size_t index = 0);
 LCF_LOG_API void set_level(Level level) noexcept;
+LCF_LOG_API void set_flush_level(Level level) noexcept;
 LCF_LOG_API void flush() noexcept;
 LCF_LOG_API StepReport drive_one() noexcept;
 LCF_LOG_API StepReport drive_batch(std::size_t max_count) noexcept;

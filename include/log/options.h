@@ -399,7 +399,18 @@ public:
     FileSinkOptions & setPath(std::string path) { m_path = std::move(path); return *this; }
     FileSinkOptions & setLevel(Level level) noexcept { m_level = level; return *this; }
     FileSinkOptions & setTruncate(bool truncate) noexcept { m_truncate = truncate; return *this; }
-    FileSinkOptions & setFlushOnWrite(bool flush_on_write) noexcept { m_flush_on_write = flush_on_write; return *this; }
+    FileSinkOptions & setFlushLevel(Level level) noexcept
+    {
+        m_flush_level = level;
+        m_has_custom_flush_level = true;
+        return *this;
+    }
+    FileSinkOptions & setFlushOnWrite(bool flush_on_write) noexcept
+    {
+        m_flush_level = flush_on_write ? Level::eTrace : Level::eOff;
+        m_has_custom_flush_level = true;
+        return *this;
+    }
     FileSinkOptions & setFormat(FormatOptions format)
     {
         m_format = std::move(format);
@@ -445,7 +456,9 @@ public:
     const std::string & getPath() const noexcept { return m_path; }
     Level getLevel() const noexcept { return m_level; }
     bool isTruncate() const noexcept { return m_truncate; }
-    bool flushesOnWrite() const noexcept { return m_flush_on_write; }
+    Level getFlushLevel() const noexcept { return m_flush_level; }
+    bool hasCustomFlushLevel() const noexcept { return m_has_custom_flush_level; }
+    bool flushesOnWrite() const noexcept { return m_flush_level == Level::eTrace; }
     const FormatOptions & getFormat() const noexcept { return m_format; }
     bool hasCustomFormat() const noexcept { return m_has_custom_format; }
     bool showsTimestamp() const noexcept { return m_format.isSectionEnabled(SectionKind::eTimestamp); }
@@ -457,7 +470,8 @@ private:
     std::string m_path {};
     Level m_level = config::k_default_sink_level;
     bool m_truncate = false;
-    bool m_flush_on_write = false;
+    Level m_flush_level = config::k_default_file_flush_level;
+    bool m_has_custom_flush_level = false;
     FormatOptions m_format = FormatOptions::make_default_file();
     bool m_has_custom_format = false;
 };
@@ -479,6 +493,7 @@ public:
 public:
     LogOptions & setLoggerName(std::string name) { m_logger_name = std::move(name); return *this; }
     LogOptions & setLevel(Level level) noexcept { m_level = level; return *this; }
+    LogOptions & setFlushLevel(Level level) noexcept { m_flush_level = level; return *this; }
     LogOptions & setDispatchMode(DispatchMode mode) noexcept { m_dispatch_mode = mode; return *this; }
     LogOptions & setQueueCapacity(std::size_t capacity) noexcept { m_queue_capacity = capacity; return *this; }
     LogOptions & setBatchCapacity(std::size_t capacity) noexcept { m_batch_capacity = capacity; return *this; }
@@ -513,6 +528,8 @@ public:
     LCF_LOG_API StorageRequirements getStorageRequirements() const noexcept;
     const std::string & getLoggerName() const noexcept { return m_logger_name; }
     Level getLevel() const noexcept { return m_level; }
+    bool hasFlushLevel() const noexcept { return m_flush_level.has_value(); }
+    const std::optional<Level> & getFlushLevel() const noexcept { return m_flush_level; }
     DispatchMode getDispatchMode() const noexcept { return m_dispatch_mode; }
     std::size_t getQueueCapacity() const noexcept { return m_queue_capacity; }
     std::size_t getBatchCapacity() const noexcept { return m_batch_capacity; }
@@ -535,6 +552,7 @@ public:
 private:
     std::string m_logger_name {config::k_default_logger_name};
     Level m_level = config::k_default_level;
+    std::optional<Level> m_flush_level {};
     DispatchMode m_dispatch_mode = config::k_default_dispatch_mode;
     std::size_t m_queue_capacity = k_default_queue_capacity;
     std::size_t m_batch_capacity = k_default_batch_capacity;

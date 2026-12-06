@@ -79,6 +79,8 @@ public:
     LCF_LOG_API std::string_view getPath() const noexcept;
     LCF_LOG_API void setFormat(FormatOptions format);
     LCF_LOG_API FormatOptions getFormat() const;
+    LCF_LOG_API void setFlushLevel(Level level) noexcept;
+    LCF_LOG_API Level getFlushLevel() const noexcept;
     LCF_LOG_API void setFlushOnWrite(bool flush_on_write) noexcept;
     LCF_LOG_API bool flushesOnWrite() const noexcept;
 private:

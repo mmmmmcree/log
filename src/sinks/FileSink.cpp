@@ -26,13 +26,13 @@ std::filesystem::path utf8_to_fs_path(std::string_view utf8);
 
 struct FileSink::Impl
 {
-    Impl(std::string_view path, std::ofstream stream, const FormatOptions & format, bool flush_on_write, Level level, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
+    Impl(std::string_view path, std::ofstream stream, const FormatOptions & format, Level flush_level, Level level, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
         m_resource_p(&resource),
         m_filter(level),
         m_path(path.data(), path.size(), &resource),
         m_stream(std::move(stream)),
         m_buffers(format, max_message_bytes, max_line_bytes, resource),
-        m_flush_on_write(flush_on_write) {}
+        m_flush_level(static_cast<std::uint8_t>(flush_level)) {}
 
     void write(const Record & record)
     {
@@ -40,12 +40,19 @@ struct FileSink::Impl
         std::scoped_lock lock {m_mutex};
         const std::string_view line = m_buffers.formatPlain(record);
         m_stream.write(line.data(), static_cast<std::streamsize>(line.size()));
-        if (m_flush_on_write.load(std::memory_order_relaxed)) { m_stream.flush(); }
+        m_dirty = true;
+        const Level flush_level = this->getFlushLevel();
+        if (flush_level != Level::eOff and record.m_level >= flush_level) {
+            m_stream.flush();
+            m_dirty = false;
+        }
     }
     void flush()
     {
         std::scoped_lock lock {m_mutex};
+        if (not m_dirty) { return; }
         m_stream.flush();
+        m_dirty = false;
     }
     void setLevel(Level level) noexcept { m_filter.setLevel(level); }
     Level getLevel() const noexcept { return m_filter.getLevel(); }
@@ -61,8 +68,10 @@ struct FileSink::Impl
         std::scoped_lock lock {m_mutex};
         return m_buffers.toFormatOptions();
     }
-    void setFlushOnWrite(bool flush_on_write) noexcept { m_flush_on_write.store(flush_on_write, std::memory_order_relaxed); }
-    bool flushesOnWrite() const noexcept { return m_flush_on_write.load(std::memory_order_relaxed); }
+    void setFlushLevel(Level level) noexcept { m_flush_level.store(static_cast<std::uint8_t>(level), std::memory_order_relaxed); }
+    Level getFlushLevel() const noexcept { return static_cast<Level>(m_flush_level.load(std::memory_order_relaxed)); }
+    void setFlushOnWrite(bool flush_on_write) noexcept { this->setFlushLevel(flush_on_write ? Level::eTrace : Level::eOff); }
+    bool flushesOnWrite() const noexcept { return this->getFlushLevel() == Level::eTrace; }
 
     mutable std::mutex m_mutex;
     std::pmr::memory_resource * m_resource_p = nullptr;
@@ -70,7 +79,8 @@ struct FileSink::Impl
     std::pmr::string m_path;
     std::ofstream m_stream;
     details::SinkFormatBuffers m_buffers;
-    std::atomic<bool> m_flush_on_write {false};
+    std::atomic<std::uint8_t> m_flush_level {static_cast<std::uint8_t>(config::k_default_file_flush_level)};
+    bool m_dirty = false;
 };
 
 std::expected<FileSink, std::error_code> FileSink::create(FileSinkOptions options, std::pmr::memory_resource * resource_p)
@@ -89,6 +99,8 @@ bool FileSink::shouldLog(Level level) const noexcept { return m_impl_sp and m_im
 std::string_view FileSink::getPath() const noexcept { return m_impl_sp ? m_impl_sp->getPath() : std::string_view {}; }
 void FileSink::setFormat(FormatOptions format) { if (m_impl_sp) { m_impl_sp->setFormat(format); } }
 FormatOptions FileSink::getFormat() const { return m_impl_sp ? m_impl_sp->getFormat() : FormatOptions::make_default_file(); }
+void FileSink::setFlushLevel(Level level) noexcept { if (m_impl_sp) { m_impl_sp->setFlushLevel(level); } }
+Level FileSink::getFlushLevel() const noexcept { return m_impl_sp ? m_impl_sp->getFlushLevel() : Level::eOff; }
 void FileSink::setFlushOnWrite(bool flush_on_write) noexcept { if (m_impl_sp) { m_impl_sp->setFlushOnWrite(flush_on_write); } }
 bool FileSink::flushesOnWrite() const noexcept { return m_impl_sp and m_impl_sp->flushesOnWrite(); }
 
@@ -119,7 +131,7 @@ std::expected<FileSink, std::error_code> SinkAccess::try_make_file_pmr(FileSinkO
     }
     try {
         std::pmr::polymorphic_allocator<FileSink::Impl> alloc {&resource};
-        return FileSink {std::allocate_shared<FileSink::Impl>(alloc, std::string_view {options.getPath()}, std::move(stream), options.getFormat(), options.flushesOnWrite(), options.getLevel(), max_message_bytes, max_line_bytes, resource)};
+        return FileSink {std::allocate_shared<FileSink::Impl>(alloc, std::string_view {options.getPath()}, std::move(stream), options.getFormat(), options.getFlushLevel(), options.getLevel(), max_message_bytes, max_line_bytes, resource)};
     } catch (const std::bad_alloc &) {
         return std::unexpected(make_error_code(errc::out_of_memory));
     }

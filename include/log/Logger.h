@@ -44,6 +44,8 @@ public:
     LCF_LOG_API std::string_view getName() const noexcept;
     LCF_LOG_API void setLevel(Level level) noexcept;
     LCF_LOG_API Level getLevel() const noexcept;
+    LCF_LOG_API void setFlushLevel(Level level) noexcept;
+    LCF_LOG_API Level getFlushLevel() const noexcept;
     LCF_LOG_API bool shouldLog(Level level) const noexcept;
     LCF_LOG_API DispatchMode getDispatchMode() const noexcept;
     LCF_LOG_API ConsoleSink getConsoleSink() const noexcept;

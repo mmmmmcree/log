@@ -16,6 +16,16 @@
 #include <type_traits>
 #include <vector>
 
+#if defined(_WIN32)
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+#endif
+
 namespace llog = lcf::log;
 namespace stdr = std::ranges;
 namespace stdv = std::views;
@@ -706,3 +716,115 @@ TEST(Sink, CustomNonInheritedSinkViaAnySink)
     ASSERT_EQ(filtered_msgs.size(), 1u);
     EXPECT_EQ(filtered_msgs[0], "error-msg");
 }
+
+TEST(Sink, FileSinkAutoFlushLevelAndLoggerCascade)
+{
+    const auto tmp_path = std::filesystem::temp_directory_path() / "lcf_log_verify_auto_flush.log";
+    std::error_code ec;
+    std::filesystem::remove(tmp_path, ec);
+
+    const llog::FileSinkOptions default_file_options {tmp_path.string()};
+    EXPECT_EQ(default_file_options.getFlushLevel(), llog::config::k_default_file_flush_level);
+    EXPECT_EQ(default_file_options.getFlushLevel(), llog::Level::eError);
+    EXPECT_FALSE(default_file_options.flushesOnWrite());
+
+    {
+        llog::LogOptions log_options;
+        log_options.setLoggerName("auto_flush")
+            .setLevel(llog::Level::eTrace)
+            .disableConsole()
+            .addFile(llog::FileSinkOptions {tmp_path.string()}.setTruncate(true));
+
+        auto expected_logger = llog::Logger::create(std::move(log_options));
+        ASSERT_TRUE(expected_logger.has_value()) << expected_logger.error().message();
+        auto logger = std::move(*expected_logger);
+        ASSERT_EQ(logger.getFileSinkCount(), 1u);
+        EXPECT_EQ(logger.getFileSink(0).getFlushLevel(), llog::Level::eError);
+
+        // No explicit logger.flush() call: eError triggers automatic flush immediately.
+        logger.info("buffered-info");
+        logger.error("auto-flushed-error");
+
+        std::ifstream ifs {tmp_path, std::ios::binary};
+        ASSERT_TRUE(ifs.is_open());
+        std::ostringstream oss;
+        oss << ifs.rdbuf();
+        const std::string live_content = oss.str();
+        EXPECT_NE(live_content.find("buffered-info"), std::string::npos);
+        EXPECT_NE(live_content.find("auto-flushed-error"), std::string::npos);
+    }
+    std::filesystem::remove(tmp_path, ec);
+
+    struct CountingFlushSink
+    {
+        void write(const llog::Record &) {}
+        void flush() { ++(*m_flushes_p); }
+
+        int * m_flushes_p = nullptr;
+    };
+
+    int custom_flushes = 0;
+    {
+        llog::LogOptions cascade_options;
+        cascade_options.setLoggerName("cascade_flush")
+            .setLevel(llog::Level::eTrace)
+            .setFlushLevel(llog::Level::eWarn)
+            .disableConsole()
+            .addFile(llog::FileSinkOptions {tmp_path.string()}.setTruncate(true))
+            .addSink(CountingFlushSink {&custom_flushes});
+
+        auto expected_logger = llog::Logger::create(std::move(cascade_options));
+        ASSERT_TRUE(expected_logger.has_value()) << expected_logger.error().message();
+        auto logger = std::move(*expected_logger);
+        EXPECT_EQ(logger.getFlushLevel(), llog::Level::eWarn);
+        EXPECT_EQ(logger.getFileSink(0).getFlushLevel(), llog::Level::eWarn);
+
+        logger.info("info-no-flush");
+        EXPECT_EQ(custom_flushes, 0);
+        logger.warn("warn-auto-flush");
+        EXPECT_EQ(custom_flushes, 1);
+
+        logger.setFlushLevel(llog::Level::eOff);
+        EXPECT_EQ(logger.getFlushLevel(), llog::Level::eOff);
+        EXPECT_EQ(logger.getFileSink(0).getFlushLevel(), llog::Level::eOff);
+        logger.error("error-no-flush-when-off");
+        EXPECT_EQ(custom_flushes, 1);
+    }
+    std::filesystem::remove(tmp_path, ec);
+}
+
+#if defined(_WIN32)
+TEST(Sink, ConsoleSinkFlushDoesNotBlockOnWin32Pipe)
+{
+    HANDLE read_h = nullptr;
+    HANDLE write_h = nullptr;
+    ASSERT_TRUE(CreatePipe(&read_h, &write_h, nullptr, 4096u));
+
+    HANDLE orig_stdout = GetStdHandle(STD_OUTPUT_HANDLE);
+    ASSERT_TRUE(SetStdHandle(STD_OUTPUT_HANDLE, write_h));
+
+    auto console_sink = llog::make_console_sink(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eNever));
+    const llog::Record rec {
+        .m_timestamp = llog::Record::clock_t::now(),
+        .m_level = llog::Level::eInfo,
+        .m_logger_name = "pipe_test",
+        .m_message = "non-blocking-pipe-flush",
+        .m_location = std::source_location::current(),
+    };
+    console_sink.write(rec);
+    // Must not call FlushFileBuffers on FILE_TYPE_PIPE (which would deadlock with no reader).
+    console_sink.flush();
+
+    SetStdHandle(STD_OUTPUT_HANDLE, orig_stdout);
+    CloseHandle(write_h);
+
+    std::string captured;
+    std::array<char, 512> buf {};
+    DWORD bytes_read = 0;
+    while (ReadFile(read_h, buf.data(), static_cast<DWORD>(buf.size()), &bytes_read, nullptr) and bytes_read > 0u) {
+        captured.append(buf.data(), bytes_read);
+    }
+    CloseHandle(read_h);
+    EXPECT_NE(captured.find("non-blocking-pipe-flush"), std::string::npos);
+}
+#endif
