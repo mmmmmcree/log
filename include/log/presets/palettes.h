@@ -8,7 +8,7 @@
 LCF_LOG_EXPORT
 namespace lcf::log::presets {
 
-// Uniform-lightness 9-stop prism rainbow tuned for dark terminals (closed loop).
+// Closed-loop 9-stop rainbow (front == back for seamless phase wrap).
 inline constexpr std::array k_prism_rainbow {
     rgb(0xDF728C),
     rgb(0xD88F5C),
@@ -21,14 +21,12 @@ inline constexpr std::array k_prism_rainbow {
     rgb(0xDF728C),
 };
 
-// Violet -> azure -> neon cyan gradient.
 inline constexpr std::array k_violet_cyan {
     rgb(0x9566FF),
     rgb(0x478FFF),
     rgb(0x03EDF9),
 };
 
-// Rose -> pink -> orchid -> violet -> ice blue gradient.
 inline constexpr std::array k_rose_ice {
     rgb(0xFF68BA),
     rgb(0xFF68D4),
@@ -39,14 +37,12 @@ inline constexpr std::array k_rose_ice {
     rgb(0x68E2FF),
 };
 
-// Semantic level gradient stops.
 inline constexpr std::array k_slate_muted {rgb(0x7F848E)};
 inline constexpr std::array k_cyan_azure {rgb(0x56B6C2), rgb(0x61AFEF)};
 inline constexpr std::array k_amber_coral {rgb(0xFFD166), rgb(0xFF7B86)};
 inline constexpr std::array k_coral_crimson {rgb(0xE06C75), rgb(0xD93548)};
 inline constexpr std::array k_magenta_crimson {rgb(0xFF68D4), rgb(0xFF3B5C)};
 
-// Warm-to-cool 4-stop accent gradient (coral -> amber -> mint -> cyan).
 inline constexpr std::array k_coral_mint_cyan {
     rgb(0xFF7B86),
     rgb(0xFFD166),

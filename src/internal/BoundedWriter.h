@@ -30,13 +30,11 @@ public:
         m_size = 0;
         m_truncated = false;
     }
-
     void push_back(char ch) noexcept
     {
         if (m_size < m_capacity) { m_data_p[m_size++] = ch; }
         else { m_truncated = true; }
     }
-
     void append(std::string_view sv) noexcept
     {
         if (sv.empty()) { return; }
@@ -52,12 +50,10 @@ public:
         }
         m_truncated = true;
     }
-
     void appendRepeat(char ch, std::size_t count) noexcept
     {
         for (std::size_t i = 0; i < count; ++i) { this->push_back(ch); }
     }
-
     void appendUint(std::uint64_t value, std::size_t min_width = 0, char pad = '0') noexcept
     {
         char digits[24];
@@ -69,8 +65,7 @@ public:
         if (n < min_width) { this->appendRepeat(pad, min_width - n); }
         while (n > 0) { this->push_back(digits[--n]); }
     }
-
-    // If truncated mid-UTF-8 codepoint, walk back to the start of the incomplete sequence.
+    // Walk back past any incomplete trailing UTF-8 sequence after truncation.
     void trimToUtf8Boundary() noexcept
     {
         if (not m_truncated or m_size == 0) { return; }

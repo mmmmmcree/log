@@ -1,7 +1,11 @@
 #include <log/log.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <mutex>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -9,11 +13,30 @@ namespace lcf::log {
 
 namespace {
 
+namespace stdr = std::ranges;
+
 struct GlobalRegistry;
 
 std::shared_ptr<Logger> make_default_logger_sp();
 void retire_logger(const std::shared_ptr<Logger> & logger_sp) noexcept;
 GlobalRegistry & global_registry();
+
+constexpr std::string_view error_message(int value) noexcept
+{
+    static_assert(static_cast<int>(errc::invalid_queue_capacity) == 1);
+    static_assert(static_cast<int>(errc::unexpected_exception) == 6);
+    constexpr std::array<std::string_view, 7> k_messages {
+        "unknown log error",
+        "queued dispatch requires non-zero queue capacity",
+        "message/line buffer size is below the minimum requirement",
+        "file sink path must not be empty",
+        "failed to open log file",
+        "out of memory",
+        "unexpected exception",
+    };
+    const auto idx = static_cast<std::size_t>(value);
+    return (value > 0 and idx < k_messages.size()) ? k_messages[idx] : k_messages[0];
+}
 
 class LogErrorCategory final : public std::error_category
 {
@@ -26,27 +49,11 @@ public:
     LogErrorCategory & operator=(LogErrorCategory &&) = delete;
 public:
     const char * name() const noexcept override { return "lcf.log"; }
-    std::string message(int value) const override
-    {
-        switch (static_cast<errc>(value)) {
-            case errc::invalid_queue_capacity: { return "queued dispatch requires non-zero queue capacity"; }
-            case errc::invalid_buffer_size:    { return "message/line buffer size is below the minimum requirement"; }
-            case errc::empty_file_path:        { return "file sink path must not be empty"; }
-            case errc::file_open_failed:       { return "failed to open log file"; }
-            case errc::out_of_memory:          { return "out of memory"; }
-            case errc::unexpected_exception:   { return "unexpected exception"; }
-        }
-        return "unknown log error";
-    }
+    std::string message(int value) const override { return std::string {error_message(value)}; }
 };
 
 struct GlobalRegistry
 {
-    std::mutex m_mutex;
-    std::shared_ptr<Logger> m_logger_sp;
-    std::vector<std::shared_ptr<Logger>> m_retired;
-    std::atomic<bool> m_configured {false};
-
     GlobalRegistry() : m_logger_sp(make_default_logger_sp()) {}
     ~GlobalRegistry() noexcept
     {
@@ -55,20 +62,21 @@ struct GlobalRegistry
             (void)m_logger_sp->drainAll();
         }
     }
-
     std::shared_ptr<Logger> acquireLogger()
     {
         std::scoped_lock lock {m_mutex};
         return m_logger_sp;
     }
+
+    std::mutex m_mutex;
+    std::shared_ptr<Logger> m_logger_sp;
+    std::vector<std::shared_ptr<Logger>> m_retired;
+    std::atomic<bool> m_configured {false};
 };
 
 } // namespace
 
-LogGuard::~LogGuard() noexcept
-{
-    shutdown();
-}
+LogGuard::~LogGuard() noexcept { shutdown(); }
 
 const std::error_category & error_category() noexcept
 {
@@ -76,10 +84,7 @@ const std::error_category & error_category() noexcept
     return s_category;
 }
 
-int version() noexcept
-{
-    return 1;
-}
+int version() noexcept { return 1; }
 
 std::error_code configure(LogOptions options) noexcept
 {
@@ -118,7 +123,7 @@ void shutdown() noexcept
         reg.m_configured.store(false, std::memory_order_release);
     }
     retire_logger(current_sp);
-    for (const auto & old_sp : retired) { retire_logger(old_sp); }
+    stdr::for_each(retired, retire_logger);
 }
 
 bool is_configured() noexcept { return global_registry().m_configured.load(std::memory_order_acquire); }
@@ -151,7 +156,7 @@ namespace {
 std::shared_ptr<Logger> make_default_logger_sp()
 {
     auto created = Logger::create(LogOptions {});
-    return created ? std::make_shared<Logger>(std::move(*created)) : std::make_shared<Logger>("app");
+    return created ? std::make_shared<Logger>(std::move(*created)) : std::make_shared<Logger>(std::string {config::k_default_logger_name});
 }
 
 void retire_logger(const std::shared_ptr<Logger> & logger_sp) noexcept

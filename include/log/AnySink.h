@@ -15,7 +15,6 @@
 LCF_LOG_EXPORT
 namespace lcf::log {
 
-// Type-erased, shared-ownership sink handle backed by any sink_c type without virtual inheritance.
 class AnySink
 {
 public:
@@ -34,19 +33,16 @@ public:
     AnySink & operator=(const AnySink &) noexcept = default;
     AnySink & operator=(AnySink &&) noexcept = default;
 
-    // Zero-allocation adoption for PIMPL sink handles exposing toAnySink() (ConsoleSink, FileSink, CallbackSink).
     template <typename Handle>
     requires (not std::same_as<std::remove_cvref_t<Handle>, AnySink>)
         and requires(const Handle & h) { { h.toAnySink() } noexcept -> std::same_as<AnySink>; }
     AnySink(const Handle & handle) noexcept : AnySink(handle.toAnySink()) {}
 
-    // Zero-allocation adoption for an existing std::shared_ptr<T> satisfying sink_c.
     template <sink_c T>
     AnySink(std::shared_ptr<T> sink_sp) noexcept :
         m_storage_sp(std::move(sink_sp)),
         m_vtable_p(m_storage_sp ? &vtable_for<T>() : nullptr) {}
 
-    // Owning type erasure for any custom value type satisfying sink_c (optionally PMR-backed).
     template <typename T>
     requires sink_c<std::remove_cvref_t<T>>
         and (not std::same_as<std::remove_cvref_t<T>, AnySink>)
@@ -61,10 +57,7 @@ public:
     }
 public:
     template <sink_c T>
-    static AnySink from_shared(std::shared_ptr<T> sink_sp) noexcept
-    {
-        return AnySink {std::move(sink_sp)};
-    }
+    static AnySink from_shared(std::shared_ptr<T> sink_sp) noexcept { return AnySink {std::move(sink_sp)}; }
 public:
     explicit operator bool() const noexcept { return m_storage_sp != nullptr and m_vtable_p != nullptr; }
     void write(const Record & record) const { if (m_vtable_p) { m_vtable_p->m_write_f(m_storage_sp.get(), record); } }

@@ -53,13 +53,11 @@ public:
     LCF_LOG_API void addSink(AnySink sink);
     LCF_LOG_API void clearSinks();
     LCF_LOG_API void flush() noexcept;
-
-    // External-thread / event-loop driving interface (Logger never owns or spawns threads).
+    // Logger never owns or spawns threads; callers drive queued dispatch externally.
     LCF_LOG_API void setWakeTarget(AnyWakeableRef wake_target) noexcept;
     template <wakeable_c Target>
     requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
     void setWakeTarget(Target & wake_target) noexcept { this->setWakeTarget(AnyWakeableRef {wake_target}); }
-
     LCF_LOG_API StepReport driveOne() noexcept;
     LCF_LOG_API StepReport driveBatch(std::size_t max_count) noexcept;
     LCF_LOG_API StepReport drainAll() noexcept;
@@ -71,8 +69,6 @@ public:
     LCF_LOG_API bool canWait() const noexcept;
     LCF_LOG_API std::size_t getPendingCount() const noexcept;
     LCF_LOG_API std::uint64_t getDroppedCount() const noexcept;
-
-    // Type-erased core entry points implemented in Logger.cpp.
     LCF_LOG_API void logVFormat(Level level, std::source_location location, std::string_view format_str, std::format_args args, TextStyle style = TextStyle::eDefault, std::span<const Rgb> custom_palette = {});
     LCF_LOG_API void logRaw(Level level, std::source_location location, std::string_view message, TextStyle style = TextStyle::eDefault, std::span<const Rgb> custom_palette = {});
 public:
@@ -80,11 +76,11 @@ public:
     void log(Level level, std::type_identity_t<FormatLocation<Args...>> fl, Args &&... args)
     {
         if (not is_compiled_level(level) or not this->shouldLog(level)) { return; }
-        if constexpr (Style.m_stop_count == 0) {
-            this->logVFormat(level, fl.m_location, fl.m_format.get(), std::make_format_args(args...), Style.m_style, {});
+        if constexpr (not Style.hasCustomStops()) {
+            this->logVFormat(level, fl.getLocation(), fl.getFormatString(), std::make_format_args(args...), Style.getStyle(), {});
         } else {
-            static constexpr auto k_stops = Style.template toArray<Style.m_stop_count>();
-            this->logVFormat(level, fl.m_location, fl.m_format.get(), std::make_format_args(args...), TextStyle::eDefault, k_stops);
+            static constexpr auto k_stops = Style.template toArray<Style.getStopCount()>();
+            this->logVFormat(level, fl.getLocation(), fl.getFormatString(), std::make_format_args(args...), TextStyle::eDefault, k_stops);
         }
     }
 

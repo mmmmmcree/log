@@ -2,6 +2,7 @@
 
 #include <log/config/macros.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -83,10 +84,11 @@ enum class SectionColorMode : std::uint8_t
     eAccent = 6,
 };
 
+inline constexpr std::size_t k_loggable_level_count = 6;
+inline constexpr std::size_t k_level_count = 7;
 inline constexpr std::size_t k_section_kind_count = 7;
 inline constexpr Level k_compiled_min_level = static_cast<Level>(LCF_LOG_ACTIVE_LEVEL);
 
-// Shorthand NTTP style tags: e.g. lcf::log::info<lcf::log::rainbow>(...)
 inline constexpr TextStyle default_style = TextStyle::eDefault;
 inline constexpr TextStyle rainbow = TextStyle::eRainbow;
 inline constexpr TextStyle accent = TextStyle::eAccent;
@@ -108,30 +110,20 @@ constexpr std::size_t section_index(SectionKind kind) noexcept
 
 constexpr std::string_view level_name(Level level) noexcept
 {
-    switch (level) {
-        case Level::eTrace:    { return "TRACE"; }
-        case Level::eDebug:    { return "DEBUG"; }
-        case Level::eInfo:     { return "INFO"; }
-        case Level::eWarn:     { return "WARN"; }
-        case Level::eError:    { return "ERROR"; }
-        case Level::eCritical: { return "CRIT"; }
-        case Level::eOff:      { return "OFF"; }
-    }
-    return "UNKNOWN";
+    constexpr std::array<std::string_view, k_level_count> k_names {
+        "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "CRIT", "OFF",
+    };
+    const auto idx = level_index(level);
+    return idx < k_names.size() ? k_names[idx] : std::string_view {"UNKNOWN"};
 }
 
 constexpr std::string_view level_short_name(Level level) noexcept
 {
-    switch (level) {
-        case Level::eTrace:    { return "TRC"; }
-        case Level::eDebug:    { return "DBG"; }
-        case Level::eInfo:     { return "INF"; }
-        case Level::eWarn:     { return "WRN"; }
-        case Level::eError:    { return "ERR"; }
-        case Level::eCritical: { return "CRT"; }
-        case Level::eOff:      { return "OFF"; }
-    }
-    return "???";
+    constexpr std::array<std::string_view, k_level_count> k_names {
+        "TRC", "DBG", "INF", "WRN", "ERR", "CRT", "OFF",
+    };
+    const auto idx = level_index(level);
+    return idx < k_names.size() ? k_names[idx] : std::string_view {"???"};
 }
 
 } // namespace lcf::log

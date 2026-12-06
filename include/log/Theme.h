@@ -14,6 +14,9 @@ namespace lcf::log {
 class Theme
 {
 public:
+    static constexpr Rgb k_default_muted_color = rgb(0x737A86);
+    static constexpr Rgb k_default_text_color = rgb(0xABB2BF);
+public:
     ~Theme() noexcept = default;
     Theme() = default;
     Theme(const Theme &) = default;
@@ -99,7 +102,7 @@ public:
     static Theme make_default()
     {
         Theme theme;
-        theme.setMutedColor(rgb(0x737A86))
+        theme.setMutedColor(k_default_muted_color)
             .setSectionColor(SectionKind::eTimestamp, rgb(0x52827A))
             .setSectionColor(SectionKind::eThreadId, rgb(0x8892BF))
             .setSectionColor(SectionKind::eLoggerName, rgb(0x56B6C2))
@@ -116,11 +119,11 @@ public:
         return theme;
     }
 private:
-    Rgb m_muted = rgb(0x737A86);
-    Rgb m_text = rgb(0xABB2BF);
+    Rgb m_muted = k_default_muted_color;
+    Rgb m_text = k_default_text_color;
     bool m_use_default_text_color = true;
     bool m_rainbow_quoted_strings = false;
-    std::array<Palette, 6> m_level_palettes {};
+    std::array<Palette, k_loggable_level_count> m_level_palettes {};
     std::array<Palette, k_section_kind_count> m_section_palettes {};
     Palette m_rainbow_palette {};
     Palette m_accent_palette {};

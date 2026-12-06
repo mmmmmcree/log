@@ -12,7 +12,9 @@
 
 namespace lcf::log::platform::posix_details {
 
-inline int resolve_fd(ConsoleStream stream) noexcept
+namespace stdr = std::ranges;
+
+constexpr int resolve_fd(ConsoleStream stream) noexcept
 {
     return stream == ConsoleStream::eStderr ? STDERR_FILENO : STDOUT_FILENO;
 }
@@ -30,17 +32,9 @@ constexpr char ascii_lower(char ch) noexcept
     return static_cast<char>(u | (static_cast<unsigned char>(u - 'A') <= 25u ? 0x20u : 0u));
 }
 
-inline bool contains_ci(std::string_view haystack, std::string_view needle) noexcept
+constexpr bool contains_ci(std::string_view haystack, std::string_view needle) noexcept
 {
-    if (needle.empty() or haystack.size() < needle.size()) { return false; }
-    for (std::size_t i = 0; i + needle.size() <= haystack.size(); ++i) {
-        bool match = true;
-        for (std::size_t j = 0; j < needle.size(); ++j) {
-            if (ascii_lower(haystack[i + j]) != ascii_lower(needle[j])) { match = false; break; }
-        }
-        if (match) { return true; }
-    }
-    return false;
+    return not needle.empty() and not stdr::search(haystack, needle, {}, ascii_lower, ascii_lower).empty();
 }
 
 inline ConsoleCapabilities probe_console_common(ConsoleStream stream, std::string_view & term_out) noexcept
@@ -61,9 +55,9 @@ inline ConsoleCapabilities probe_console_common(ConsoleStream stream, std::strin
     constexpr std::array<const char *, 3> k_truecolor_envs {"WT_SESSION", "KITTY_WINDOW_ID", "ALACRITTY_WINDOW_ID"};
     constexpr std::array<std::string_view, 7> k_truecolor_terms {"direct", "truecolor", "kitty", "alacritty", "wezterm", "ghostty", "foot"};
     const std::string_view term_program = get_env_view("TERM_PROGRAM");
-    const bool matched_program = std::ranges::find(k_truecolor_programs, term_program) != k_truecolor_programs.end();
-    const bool matched_env = std::ranges::any_of(k_truecolor_envs, [](const char * name) noexcept { return not get_env_view(name).empty(); });
-    const bool matched_term = std::ranges::any_of(k_truecolor_terms, [term_out](std::string_view tag) noexcept { return contains_ci(term_out, tag); });
+    const bool matched_program = stdr::find(k_truecolor_programs, term_program) != k_truecolor_programs.end();
+    const bool matched_env = stdr::any_of(k_truecolor_envs, [](const char * name) noexcept { return not get_env_view(name).empty(); });
+    const bool matched_term = stdr::any_of(k_truecolor_terms, [term_out](std::string_view tag) noexcept { return contains_ci(term_out, tag); });
     caps.m_supports_truecolor = matched_program or matched_env or matched_term;
     return caps;
 }

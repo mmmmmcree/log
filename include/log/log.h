@@ -4,8 +4,8 @@
 #include <log/AnyWakeableRef.h>
 #include <log/LogGuard.h>
 #include <log/Logger.h>
-#include <log/sinks.h>
 #include <log/Theme.h>
+#include <log/config/defaults.h>
 #include <log/config/macros.h>
 #include <log/core/error.h>
 #include <log/declarations/concepts.h>
@@ -14,12 +14,12 @@
 #include <log/export.h>
 #include <log/options.h>
 #include <log/presets.h>
+#include <log/sinks.h>
 #include <log/utils/ansi_color.h>
 #include <log/utils/format_record.h>
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <system_error>
 #include <type_traits>
 #include <utility>
@@ -28,19 +28,14 @@ LCF_LOG_EXPORT
 namespace lcf::log {
 
 LCF_LOG_API int version() noexcept;
-
-// Process-wide module lifecycle: configure once in main(), effective across all translation units.
 LCF_LOG_API std::error_code configure(LogOptions options) noexcept;
 LCF_LOG_API void shutdown() noexcept;
 LCF_LOG_API bool is_configured() noexcept;
-
 LCF_LOG_API Logger & default_logger();
 LCF_LOG_API ConsoleSink default_console_sink();
 LCF_LOG_API FileSink default_file_sink(std::size_t index = 0);
 LCF_LOG_API void set_level(Level level) noexcept;
 LCF_LOG_API void flush() noexcept;
-
-// External-thread / event-loop driver hooks for the global logger.
 LCF_LOG_API StepReport drive_one() noexcept;
 LCF_LOG_API StepReport drive_batch(std::size_t max_count) noexcept;
 LCF_LOG_API StepReport drain_all() noexcept;

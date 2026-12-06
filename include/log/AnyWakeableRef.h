@@ -10,8 +10,7 @@
 LCF_LOG_EXPORT
 namespace lcf::log {
 
-// Non-owning type-erased wake target notified when queued log records become available.
-// The borrowed wake target must outlive queued logging until shutdown / requestStop + drainAll.
+// Borrowed wake target must outlive queued logging until shutdown() or requestStop() + drainAll().
 class AnyWakeableRef
 {
 public:

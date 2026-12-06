@@ -13,11 +13,14 @@
 #include <memory_resource>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <utility>
 
 namespace lcf::log {
 
 namespace {
+
+namespace stdr = std::ranges;
 
 constexpr std::size_t k_stack_format_cap = 1024;
 constexpr std::size_t k_inline_sink_snapshot_cap = 8;
@@ -34,7 +37,7 @@ struct Logger::Impl
     struct QueuedSlot
     {
         Record::clock_t::time_point m_timestamp {};
-        Level m_level = Level::eInfo;
+        Level m_level = config::k_default_level;
         std::size_t m_message_len = 0;
         std::source_location m_location {};
         std::uint64_t m_thread_id = 0;
@@ -49,12 +52,12 @@ struct Logger::Impl
         std::span<const AnySink> m_initial_sinks {};
         ConsoleSink m_console_sink {};
         std::span<const FileSink> m_file_sinks {};
-        Level m_level = Level::eInfo;
-        DispatchMode m_dispatch_mode = DispatchMode::eSync;
+        Level m_level = config::k_default_level;
+        DispatchMode m_dispatch_mode = config::k_default_dispatch_mode;
         std::size_t m_queue_capacity = 0;
         std::size_t m_batch_capacity = 0;
-        std::size_t m_max_message_bytes = LogOptions::k_default_max_message_bytes;
-        OverflowPolicy m_overflow_policy = OverflowPolicy::eDropOldest;
+        std::size_t m_max_message_bytes = config::k_default_max_message_bytes;
+        OverflowPolicy m_overflow_policy = config::k_default_overflow_policy;
         AnyWakeableRef m_wake_target {};
     };
 
@@ -64,13 +67,31 @@ struct Logger::Impl
         AnyWakeableRef m_wake_target {};
     };
 
+    Impl(std::pmr::memory_resource & resource, Config cfg);
+    ~Impl() noexcept;
+
+    template <typename Fn>
+    void forEachSink(Fn && fn) noexcept;
+    Record makeRecord(Level level, std::string_view message, std::source_location location, TextStyle style, std::span<const Rgb> custom_palette) const noexcept;
+    void dispatchToSinks(const Record & record) noexcept;
+    void dispatchSlot(const QueuedSlot & slot, const char * msg_data_p) noexcept;
+    void flush() noexcept;
+    void writeSlotLocked(std::size_t slot_index, const Record & record) noexcept;
+    void pushSlotLocked(const Record & record) noexcept;
+    void overwriteOldestLocked(const Record & record) noexcept;
+    EnqueueResult tryEnqueue(const Record & record) noexcept;
+    void submit(const Record & record) noexcept;
+    std::size_t popBatch(std::size_t chunk_limit, bool & stopped_now) noexcept;
+    StepReport driveBatch(std::size_t max_count) noexcept;
+    StepReport drainAll() noexcept;
+
     std::pmr::memory_resource * m_resource_p = nullptr;
     std::pmr::string m_name;
-    DispatchMode m_dispatch_mode = DispatchMode::eSync;
-    OverflowPolicy m_overflow_policy = OverflowPolicy::eDropOldest;
-    std::size_t m_max_message_bytes = LogOptions::k_default_max_message_bytes;
+    DispatchMode m_dispatch_mode = config::k_default_dispatch_mode;
+    OverflowPolicy m_overflow_policy = config::k_default_overflow_policy;
+    std::size_t m_max_message_bytes = config::k_default_max_message_bytes;
     std::size_t m_batch_capacity = 0;
-    std::atomic<std::uint8_t> m_min_level {static_cast<std::uint8_t>(Level::eInfo)};
+    std::atomic<std::uint8_t> m_min_level {static_cast<std::uint8_t>(config::k_default_level)};
 
     mutable std::mutex m_sinks_mutex;
     std::pmr::vector<AnySink> m_sinks;
@@ -96,25 +117,6 @@ struct Logger::Impl
     std::atomic<std::uint64_t> m_dropped_count {0};
     std::atomic<bool> m_stop_requested {false};
     std::atomic<bool> m_stopped {false};
-
-    Impl(std::pmr::memory_resource & resource, Config cfg);
-    ~Impl() noexcept;
-
-    template <typename Fn>
-    void forEachSink(Fn && fn) noexcept;
-
-    Record makeRecord(Level level, std::string_view message, std::source_location location, TextStyle style, std::span<const Rgb> custom_palette) const noexcept;
-    void dispatchToSinks(const Record & record) noexcept;
-    void dispatchSlot(const QueuedSlot & slot, const char * msg_data_p) noexcept;
-    void flush() noexcept;
-    void writeSlotLocked(std::size_t slot_index, const Record & record) noexcept;
-    void pushSlotLocked(const Record & record) noexcept;
-    void overwriteOldestLocked(const Record & record) noexcept;
-    EnqueueResult tryEnqueue(const Record & record) noexcept;
-    void submit(const Record & record) noexcept;
-    std::size_t popBatch(std::size_t chunk_limit, bool & stopped_now) noexcept;
-    StepReport driveBatch(std::size_t max_count) noexcept;
-    StepReport drainAll() noexcept;
 };
 
 Logger::Impl::Impl(std::pmr::memory_resource & resource, Config cfg) :
@@ -163,21 +165,19 @@ template <typename Fn>
 void Logger::Impl::forEachSink(Fn && fn) noexcept
 {
     std::array<AnySink, k_inline_sink_snapshot_cap> inline_sinks {};
-    std::pmr::vector<AnySink> overflow_sinks {m_resource_p};
+    std::optional<std::pmr::vector<AnySink>> overflow_sinks;
     std::span<const AnySink> snapshot {};
     {
         std::scoped_lock lock {m_sinks_mutex};
         if (m_sinks.size() <= inline_sinks.size()) {
-            std::copy(m_sinks.begin(), m_sinks.end(), inline_sinks.begin());
+            stdr::copy(m_sinks, inline_sinks.begin());
             snapshot = {inline_sinks.data(), m_sinks.size()};
         } else {
-            overflow_sinks.assign(m_sinks.begin(), m_sinks.end());
-            snapshot = overflow_sinks;
+            overflow_sinks.emplace(m_sinks.begin(), m_sinks.end(), m_resource_p);
+            snapshot = *overflow_sinks;
         }
     }
-    for (const auto & sink : snapshot) {
-        if (sink) { fn(sink); }
-    }
+    stdr::for_each(snapshot, [&fn](const AnySink & sink) noexcept { if (sink) { fn(sink); } });
 }
 
 Record Logger::Impl::makeRecord(Level level, std::string_view message, std::source_location location, TextStyle style, std::span<const Rgb> custom_palette) const noexcept
@@ -268,8 +268,8 @@ Logger::Impl::EnqueueResult Logger::Impl::tryEnqueue(const Record & record) noex
     }
     EnqueueResult result {};
     switch (m_overflow_policy) {
-        case OverflowPolicy::eDropNewest:   { m_dropped_count.fetch_add(1, std::memory_order_relaxed); } break;
-        case OverflowPolicy::eDropOldest:   { this->overwriteOldestLocked(record); result.m_wake_target = m_wake_target; } break;
+        case OverflowPolicy::eDropNewest: { m_dropped_count.fetch_add(1, std::memory_order_relaxed); } break;
+        case OverflowPolicy::eDropOldest: { this->overwriteOldestLocked(record); result.m_wake_target = m_wake_target; } break;
         case OverflowPolicy::eSyncFallback: { result.m_sync_fallback = true; } break;
     }
     return result;
@@ -336,7 +336,7 @@ StepReport Logger::Impl::driveBatch(std::size_t max_count) noexcept
 StepReport Logger::Impl::drainAll() noexcept
 {
     std::uint64_t total = 0;
-    const std::size_t step_size = m_batch_capacity > 0 ? m_batch_capacity : 64;
+    const std::size_t step_size = m_batch_capacity > 0 ? m_batch_capacity : config::k_default_batch_capacity;
     while (true) {
         const StepReport report = this->driveBatch(step_size);
         total += report.getCount();
@@ -567,7 +567,7 @@ std::size_t compute_effective_batch_capacity(const LogOptions & options) noexcep
 {
     if (options.getDispatchMode() != DispatchMode::eQueued) { return 0; }
     const std::size_t queue_cap = std::max<std::size_t>(1, options.getQueueCapacity());
-    const std::size_t requested = options.getBatchCapacity() == 0 ? LogOptions::k_default_batch_capacity : options.getBatchCapacity();
+    const std::size_t requested = options.getBatchCapacity() == 0 ? config::k_default_batch_capacity : options.getBatchCapacity();
     return std::min(requested, queue_cap);
 }
 

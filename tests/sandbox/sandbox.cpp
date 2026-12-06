@@ -2,6 +2,8 @@
 #include "network_module.h"
 #include "worker_module.h"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <memory_resource>
@@ -13,7 +15,9 @@
 
 namespace {
 
-// Minimal app-owned wakeup primitive satisfying lcf::log::wakeable_c.
+namespace llog = lcf::log;
+namespace stdr = std::ranges;
+
 class AppLogWakeSignal
 {
 public:
@@ -37,23 +41,14 @@ private:
 
 int main()
 {
-    namespace llog = lcf::log;
-
-    // Declare fixed PMR backing storage BEFORE LogGuard so guard shuts down and releases
-    // all persistent Logger/Sink allocations before the monotonic_buffer_resource is destroyed.
+    // Declare fixed PMR backing storage BEFORE LogGuard so shutdown() releases
+    // persistent Logger/Sink allocations before monotonic_buffer_resource is destroyed.
     std::vector<std::byte> fixed_storage;
     std::optional<std::pmr::monotonic_buffer_resource> fixed_pool;
-
-    // Ensure graceful stop & drain on scope exit.
     llog::LogGuard guard;
 
-    // -------------------------------------------------------------------------
-    // Phase 1: Configure all log options once in main() -> applies app-wide.
-    //          Default section order keeps fixed-width fields first and places
-    //          variable-length (file:line) at the end with its own section color.
-    // -------------------------------------------------------------------------
     auto theme = llog::presets::make_neon_prism_theme();
-    theme.setRainbowQuotedStrings(true); // Automatically rainbow-color "quoted strings"
+    theme.setRainbowQuotedStrings(true);
 
     llog::LogOptions sync_options;
     sync_options
@@ -65,7 +60,6 @@ int main()
             .setTarget(llog::ConsoleTarget::eStdout)
             .setColorMode(llog::ColorMode::eAuto)
             .setShowSourceLocation(true));
-
     if (const auto ec = llog::configure(std::move(sync_options))) {
         llog::error("Failed to configure sync log: {}", ec.message());
         return 1;
@@ -76,18 +70,10 @@ int main()
         llog::default_console_sink().isColorEnabled(),
         llog::is_configured(),
         llog::level_name(llog::k_compiled_min_level));
-
-    // Call subsystems in separate .cpp files; neither touches LogOptions.
     demo::start_network_service();
     demo::run_worker_pipeline();
 
-    // -------------------------------------------------------------------------
-    // Phase 2: Queued Mode + custom section order/format/colors + fixed PMR
-    //          memory resource (zero implicit heap allocations) driven by an
-    //          app-owned thread (lcf::log owns zero threads).
-    // -------------------------------------------------------------------------
     AppLogWakeSignal wake_signal;
-
     llog::FormatOptions custom_format;
     custom_format
         .setSeparator(" ")
@@ -118,38 +104,33 @@ int main()
             .setTarget(llog::ConsoleTarget::eStdout)
             .setColorMode(llog::ColorMode::eAuto));
 
-    // Size a fixed PMR buffer directly from LogOptions with null_memory_resource() upstream.
     const llog::StorageRequirements req = queued_options.getStorageRequirements();
-    fixed_storage.resize(req.m_size_in_bytes + req.m_alignment);
+    fixed_storage.resize(req.getSizeInBytes() + req.getAlignment());
     fixed_pool.emplace(fixed_storage.data(), fixed_storage.size(), std::pmr::null_memory_resource());
     queued_options.setMemoryResource(*fixed_pool);
-
     if (const auto ec = llog::configure(std::move(queued_options))) {
         llog::error("Failed to configure queued log: {}", ec.message());
         return 1;
     }
 
-    // App owns its own I/O thread (or drives queued consumption from its own event loop).
     std::thread io_thread {[&wake_signal]() noexcept {
         while (not llog::is_stopped()) {
             const llog::StepReport report = llog::drive_batch(16);
             if (report.isStopped()) { break; }
-            if (llog::can_wait() and not llog::is_stop_requested()) {
-                wake_signal.wait();
-            }
+            if (llog::can_wait() and not llog::is_stop_requested()) { wake_signal.wait(); }
         }
         (void)llog::drain_all();
     }};
 
     llog::info<llog::rainbow>(
         "=== Phase 2: Queued Mode (fixed PMR {} bytes, zero implicit heap allocs, app-owned thread) ===",
-        req.m_size_in_bytes);
-
+        req.getSizeInBytes());
     {
-        std::thread net_producer {[] { demo::emit_network_burst(4); }};
-        std::thread worker_producer {[] { demo::emit_worker_burst(4); }};
-        net_producer.join();
-        worker_producer.join();
+        std::array producers {
+            std::thread {[] { demo::emit_network_burst(4); }},
+            std::thread {[] { demo::emit_worker_burst(4); }},
+        };
+        stdr::for_each(producers, &std::thread::join);
     }
 
     llog::request_stop();

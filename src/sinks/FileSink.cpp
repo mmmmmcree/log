@@ -3,6 +3,7 @@
 
 #include "internal/runtime_config.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <filesystem>
@@ -17,20 +18,14 @@ namespace lcf::log {
 
 namespace {
 
+namespace stdr = std::ranges;
+
 std::filesystem::path utf8_to_fs_path(std::string_view utf8);
 
 } // namespace
 
 struct FileSink::Impl
 {
-    mutable std::mutex m_mutex;
-    std::pmr::memory_resource * m_resource_p = nullptr;
-    details::SinkLevelFilter m_filter;
-    std::pmr::string m_path;
-    std::ofstream m_stream;
-    details::SinkFormatBuffers m_buffers;
-    std::atomic<bool> m_flush_on_write {false};
-
     Impl(std::string_view path, std::ofstream stream, const FormatOptions & format, bool flush_on_write, Level level, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
         m_resource_p(&resource),
         m_filter(level),
@@ -47,38 +42,41 @@ struct FileSink::Impl
         m_stream.write(line.data(), static_cast<std::streamsize>(line.size()));
         if (m_flush_on_write.load(std::memory_order_relaxed)) { m_stream.flush(); }
     }
-
     void flush()
     {
         std::scoped_lock lock {m_mutex};
         m_stream.flush();
     }
-
     void setLevel(Level level) noexcept { m_filter.setLevel(level); }
     Level getLevel() const noexcept { return m_filter.getLevel(); }
     bool shouldLog(Level level) const noexcept { return m_filter.shouldLog(level); }
     std::string_view getPath() const noexcept { return {m_path.data(), m_path.size()}; }
-
     void setFormat(const FormatOptions & format)
     {
         std::scoped_lock lock {m_mutex};
         m_buffers.setFormat(format, *m_resource_p);
     }
-
     FormatOptions getFormat() const
     {
         std::scoped_lock lock {m_mutex};
         return m_buffers.toFormatOptions();
     }
-
     void setFlushOnWrite(bool flush_on_write) noexcept { m_flush_on_write.store(flush_on_write, std::memory_order_relaxed); }
     bool flushesOnWrite() const noexcept { return m_flush_on_write.load(std::memory_order_relaxed); }
+
+    mutable std::mutex m_mutex;
+    std::pmr::memory_resource * m_resource_p = nullptr;
+    details::SinkLevelFilter m_filter;
+    std::pmr::string m_path;
+    std::ofstream m_stream;
+    details::SinkFormatBuffers m_buffers;
+    std::atomic<bool> m_flush_on_write {false};
 };
 
 std::expected<FileSink, std::error_code> FileSink::create(FileSinkOptions options, std::pmr::memory_resource * resource_p)
 {
     auto & resource = resource_p ? *resource_p : *std::pmr::get_default_resource();
-    return details::SinkAccess::try_make_file_pmr(std::move(options), details::k_default_sink_message_bytes, details::k_default_sink_line_bytes, resource);
+    return details::SinkAccess::try_make_file_pmr(std::move(options), config::k_default_max_message_bytes, config::k_default_max_line_bytes, resource);
 }
 
 FileSink::~FileSink() noexcept = default;
@@ -138,9 +136,8 @@ namespace {
 
 std::filesystem::path utf8_to_fs_path(std::string_view utf8)
 {
-    std::u8string u8;
-    u8.reserve(utf8.size());
-    for (char ch : utf8) { u8.push_back(static_cast<char8_t>(static_cast<unsigned char>(ch))); }
+    std::u8string u8(utf8.size(), u8'\0');
+    stdr::transform(utf8, u8.begin(), [](char ch) noexcept { return static_cast<char8_t>(static_cast<unsigned char>(ch)); });
     return std::filesystem::path {std::move(u8)};
 }
 

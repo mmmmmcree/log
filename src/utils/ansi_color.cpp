@@ -13,6 +13,8 @@ namespace lcf::log {
 
 namespace {
 
+namespace stdr = std::ranges;
+
 struct Utf8Unit
 {
     std::string_view m_slice;
@@ -74,9 +76,7 @@ std::string apply_gradient_ansi(std::string_view utf8_text, std::span<const Rgb>
 
 namespace {
 
-// Math hack for periodic palette sampling:
-//   - t - floor(t) wraps any real t into [0, 1) without branching on sign.
-//   - 1 - |2t - 1| folds [0, 1) into a symmetric triangle wave 0 -> 1 -> 0 for open palettes.
+// Periodic phase wrap: t - floor(t) wraps into [0, 1); 1 - |2t - 1| folds into a triangle wave for open palettes.
 double wrap_phase_unit(double t, bool ping_pong) noexcept
 {
     t -= std::floor(t);
@@ -99,7 +99,7 @@ constexpr bool in_codepoint_range(std::uint32_t cp, std::uint32_t lo, std::uint3
     return (cp - lo) <= (hi - lo);
 }
 
-bool is_wide_codepoint(std::uint32_t cp) noexcept
+constexpr bool is_wide_codepoint(std::uint32_t cp) noexcept
 {
     if (cp < 0x1100u) { return false; }
     constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 9> k_wide_ranges {{
@@ -107,25 +107,22 @@ bool is_wide_codepoint(std::uint32_t cp) noexcept
         {0xAC00u, 0xD7AFu}, {0xF900u, 0xFAFFu}, {0xFE10u, 0xFE6Fu},
         {0xFF01u, 0xFF60u}, {0xFFE0u, 0xFFE6u}, {0x1F300u, 0x1FAFFu},
     }};
-    for (const auto & [lo, hi] : k_wide_ranges) {
-        if (in_codepoint_range(cp, lo, hi)) { return true; }
-    }
-    return false;
+    return stdr::any_of(k_wide_ranges, [cp](const auto & range) noexcept { return in_codepoint_range(cp, range.first, range.second); });
 }
 
-bool is_zero_width_codepoint(std::uint32_t cp) noexcept
+constexpr bool is_zero_width_codepoint(std::uint32_t cp) noexcept
 {
     return in_codepoint_range(cp, 0x0300u, 0x036Fu) or in_codepoint_range(cp, 0xFE00u, 0xFE0Fu) or cp == 0x200Du;
 }
 
-Utf8Unit next_utf8_unit(std::string_view text, std::size_t pos) noexcept
+constexpr Utf8Unit next_utf8_unit(std::string_view text, std::size_t pos) noexcept
 {
     const auto b0 = static_cast<std::uint8_t>(text[pos]);
     std::size_t len = 1;
     std::uint32_t cp = b0;
     const std::size_t expected = details::utf8_lead_length(b0);
     if (expected > 1 and pos + expected <= text.size()) {
-        // UTF-8 bit-hack: payload mask for 2/3/4-byte lead bytes is (0x7Fu >> expected) -> 0x1F, 0x0F, 0x07.
+        // Payload mask for 2/3/4-byte lead bytes is (0x7Fu >> expected) -> 0x1F, 0x0F, 0x07.
         std::uint32_t decoded = b0 & (0x7Fu >> expected);
         bool valid = true;
         for (std::size_t i = 1; i < expected; ++i) {
@@ -139,7 +136,7 @@ Utf8Unit next_utf8_unit(std::string_view text, std::size_t pos) noexcept
     return Utf8Unit {text.substr(pos, len), cp, width, pos + len};
 }
 
-int measure_utf8_columns(std::string_view text) noexcept
+constexpr int measure_utf8_columns(std::string_view text) noexcept
 {
     int total_cols = 0;
     for (std::size_t pos = 0; pos < text.size(); ) {

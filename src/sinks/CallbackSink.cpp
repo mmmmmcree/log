@@ -11,10 +11,6 @@ namespace lcf::log {
 
 struct CallbackSink::Impl
 {
-    std::mutex m_mutex;
-    details::SinkLevelFilter m_filter;
-    std::function<void(const Record &)> m_callback;
-
     explicit Impl(std::function<void(const Record &)> callback) : m_callback(std::move(callback)) {}
 
     void write(const Record & record)
@@ -23,11 +19,14 @@ struct CallbackSink::Impl
         std::scoped_lock lock {m_mutex};
         m_callback(record);
     }
-
     void flush() noexcept {}
     void setLevel(Level level) noexcept { m_filter.setLevel(level); }
     Level getLevel() const noexcept { return m_filter.getLevel(); }
     bool shouldLog(Level level) const noexcept { return m_filter.shouldLog(level); }
+
+    std::mutex m_mutex;
+    details::SinkLevelFilter m_filter;
+    std::function<void(const Record &)> m_callback;
 };
 
 CallbackSink CallbackSink::create(std::function<void(const Record &)> callback, std::pmr::memory_resource * resource_p)

@@ -3,12 +3,15 @@
 #include <log/AnySink.h>
 #include <log/AnyWakeableRef.h>
 #include <log/Theme.h>
+#include <log/config/defaults.h>
 #include <log/config/macros.h>
 #include <log/declarations/concepts.h>
 #include <log/declarations/enums.h>
 #include <log/declarations/structs.h>
 #include <log/export.h>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <initializer_list>
 #include <memory>
@@ -94,36 +97,30 @@ public:
 public:
     static constexpr std::string_view default_format_for(SectionKind kind) noexcept
     {
-        switch (kind) {
-            case SectionKind::eTimestamp:      { return "[{Y}-{m}-{d} {H}:{M}:{S}.{ms}]"; }
-            case SectionKind::eThreadId:       { return "[tid:{}]"; }
-            case SectionKind::eLoggerName:     { return "[{}]"; }
-            case SectionKind::eLevel:          { return "[{:5}]"; }
-            case SectionKind::eMessage:        { return "{}"; }
-            case SectionKind::eSourceLocation: { return "({}:{})"; }
-            case SectionKind::eLiteral:        { return {}; }
-        }
-        return {};
+        constexpr std::array<std::string_view, k_section_kind_count> k_formats {
+            "[{Y}-{m}-{d} {H}:{M}:{S}.{ms}]",
+            "[tid:{}]",
+            "[{}]",
+            "[{:5}]",
+            "{}",
+            "({}:{})",
+            {},
+        };
+        const auto idx = section_index(kind);
+        return idx < k_formats.size() ? k_formats[idx] : std::string_view {};
     }
-
     static SectionOptions timestamp(std::string format = std::string {default_format_for(SectionKind::eTimestamp)})
     { return SectionOptions {SectionKind::eTimestamp, std::move(format)}; }
-
     static SectionOptions thread_id(std::string format = std::string {default_format_for(SectionKind::eThreadId)})
     { return SectionOptions {SectionKind::eThreadId, std::move(format)}; }
-
     static SectionOptions logger_name(std::string format = std::string {default_format_for(SectionKind::eLoggerName)})
     { return SectionOptions {SectionKind::eLoggerName, std::move(format)}; }
-
     static SectionOptions level(std::string format = std::string {default_format_for(SectionKind::eLevel)})
     { return SectionOptions {SectionKind::eLevel, std::move(format)}; }
-
     static SectionOptions message(std::string format = std::string {default_format_for(SectionKind::eMessage)})
     { return SectionOptions {SectionKind::eMessage, std::move(format)}; }
-
     static SectionOptions source_location(std::string format = std::string {default_format_for(SectionKind::eSourceLocation)})
     { return SectionOptions {SectionKind::eSourceLocation, std::move(format)}; }
-
     static SectionOptions literal(std::string text)
     { return SectionOptions {SectionKind::eLiteral, std::move(text)}; }
 private:
@@ -189,7 +186,6 @@ public:
     {
         return this->setSectionOrder(std::span<const SectionKind> {order.begin(), order.size()});
     }
-    // Disabling eMessage is ignored so user log output is always emitted.
     FormatOptions & setSectionEnabled(SectionKind kind, bool enabled)
     {
         if (kind == SectionKind::eMessage) {
@@ -240,20 +236,16 @@ public:
     }
     SectionOptions * findSection(SectionKind kind) noexcept
     {
-        for (auto & section : m_sections) {
-            if (section.getKind() == kind) { return &section; }
-        }
-        return nullptr;
+        const auto it = std::ranges::find(m_sections, kind, &SectionOptions::getKind);
+        return it != m_sections.end() ? std::to_address(it) : nullptr;
     }
 public:
     const std::string & getSeparator() const noexcept { return m_separator; }
     std::span<const SectionOptions> getSections() const noexcept { return m_sections; }
     const SectionOptions * findSection(SectionKind kind) const noexcept
     {
-        for (const auto & section : m_sections) {
-            if (section.getKind() == kind) { return &section; }
-        }
-        return nullptr;
+        const auto it = std::ranges::find(m_sections, kind, &SectionOptions::getKind);
+        return it != m_sections.end() ? std::to_address(it) : nullptr;
     }
     bool isSectionEnabled(SectionKind kind) const noexcept
     {
@@ -262,17 +254,14 @@ public:
         return section_p != nullptr and section_p->isEnabled();
     }
 public:
-    // Default layout keeps fixed-width metadata first and places variable-length source_location at the end.
     static FormatOptions make_default() { return FormatOptions {}; }
-
     static FormatOptions make_default_file()
     {
         FormatOptions opts;
         opts.setSectionEnabled(SectionKind::eSourceLocation, true);
         return opts;
     }
-
-    static FormatOptions from_sections(std::initializer_list<SectionOptions> sections, std::string separator = " ")
+    static FormatOptions from_sections(std::initializer_list<SectionOptions> sections, std::string separator = std::string {config::k_default_separator})
     {
         FormatOptions opts;
         opts.setSeparator(std::move(separator));
@@ -291,7 +280,6 @@ private:
             SectionOptions::source_location().setEnabled(false),
         };
     }
-
     void normalizeRequiredMessage()
     {
         bool has_message = false;
@@ -301,11 +289,8 @@ private:
                 has_message = true;
             }
         }
-        if (not has_message) {
-            m_sections.push_back(SectionOptions::message());
-        }
+        if (not has_message) { m_sections.push_back(SectionOptions::message()); }
     }
-
     SectionOptions & ensureSection(SectionKind kind)
     {
         if (auto * section_p = this->findSection(kind)) { return *section_p; }
@@ -313,7 +298,7 @@ private:
         return m_sections.back();
     }
 private:
-    std::string m_separator = " ";
+    std::string m_separator {config::k_default_separator};
     std::vector<SectionOptions> m_sections {};
 };
 
@@ -395,7 +380,7 @@ private:
     ColorMode m_color_mode = ColorMode::eAuto;
     Theme m_theme = Theme::make_default();
     FormatOptions m_format = FormatOptions::make_default();
-    Level m_level = Level::eTrace;
+    Level m_level = config::k_default_sink_level;
     bool m_has_custom_theme = false;
     bool m_has_custom_format = false;
 };
@@ -470,7 +455,7 @@ public:
     bool showsThreadId() const noexcept { return m_format.isSectionEnabled(SectionKind::eThreadId); }
 private:
     std::string m_path {};
-    Level m_level = Level::eTrace;
+    Level m_level = config::k_default_sink_level;
     bool m_truncate = false;
     bool m_flush_on_write = false;
     FormatOptions m_format = FormatOptions::make_default_file();
@@ -480,10 +465,10 @@ private:
 class LogOptions
 {
 public:
-    static constexpr std::size_t k_default_queue_capacity = 1024;
-    static constexpr std::size_t k_default_batch_capacity = 64;
-    static constexpr std::size_t k_default_max_message_bytes = 512;
-    static constexpr std::size_t k_default_max_line_bytes = 2048;
+    static constexpr std::size_t k_default_queue_capacity = config::k_default_queue_capacity;
+    static constexpr std::size_t k_default_batch_capacity = config::k_default_batch_capacity;
+    static constexpr std::size_t k_default_max_message_bytes = config::k_default_max_message_bytes;
+    static constexpr std::size_t k_default_max_line_bytes = config::k_default_max_line_bytes;
 public:
     ~LogOptions() noexcept = default;
     LogOptions() = default;
@@ -506,8 +491,7 @@ public:
     requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
     LogOptions & setWakeTarget(Target & wake_target) noexcept
     { return this->setWakeTarget(AnyWakeableRef {wake_target}); }
-    // Borrowed PMR resource used by the persistent Logger and built-in sinks.
-    // Must outlive the Logger (or outlive LogGuard / shutdown() for the global logger).
+    // Borrowed PMR resource must outlive Logger (or LogGuard / shutdown() for the global logger).
     LogOptions & setMemoryResource(std::pmr::memory_resource & resource) noexcept
     { m_memory_resource_p = std::addressof(resource); return *this; }
     LogOptions & setTheme(Theme theme) { m_theme = std::move(theme); return *this; }
@@ -549,15 +533,15 @@ public:
     std::span<const FileSinkOptions> getFileOptions() const noexcept { return m_file_options; }
     std::span<const AnySink> getExtraSinks() const noexcept { return m_extra_sinks; }
 private:
-    std::string m_logger_name = "app";
-    Level m_level = Level::eInfo;
-    DispatchMode m_dispatch_mode = DispatchMode::eSync;
+    std::string m_logger_name {config::k_default_logger_name};
+    Level m_level = config::k_default_level;
+    DispatchMode m_dispatch_mode = config::k_default_dispatch_mode;
     std::size_t m_queue_capacity = k_default_queue_capacity;
     std::size_t m_batch_capacity = k_default_batch_capacity;
     std::size_t m_max_message_bytes = k_default_max_message_bytes;
     std::size_t m_max_line_bytes = k_default_max_line_bytes;
     std::size_t m_max_sink_count = 0;
-    OverflowPolicy m_overflow_policy = OverflowPolicy::eDropOldest;
+    OverflowPolicy m_overflow_policy = config::k_default_overflow_policy;
     AnyWakeableRef m_wake_target {};
     std::pmr::memory_resource * m_memory_resource_p = nullptr;
     std::optional<Theme> m_theme {};

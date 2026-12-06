@@ -1,5 +1,6 @@
 #pragma once
 
+#include <log/config/defaults.h>
 #include <log/config/macros.h>
 #include <log/declarations/enums.h>
 
@@ -22,11 +23,18 @@ namespace lcf::log {
 
 struct Rgb
 {
+    constexpr std::uint8_t getR() const noexcept { return m_r; }
+    constexpr std::uint8_t getG() const noexcept { return m_g; }
+    constexpr std::uint8_t getB() const noexcept { return m_b; }
+    constexpr std::uint32_t toHex() const noexcept
+    {
+        return (static_cast<std::uint32_t>(m_r) << 16) | (static_cast<std::uint32_t>(m_g) << 8) | static_cast<std::uint32_t>(m_b);
+    }
+    constexpr bool operator==(const Rgb &) const noexcept = default;
+
     std::uint8_t m_r = 255;
     std::uint8_t m_g = 255;
     std::uint8_t m_b = 255;
-
-    constexpr bool operator==(const Rgb &) const noexcept = default;
 };
 
 constexpr Rgb rgb(std::uint32_t hex) noexcept
@@ -36,7 +44,7 @@ constexpr Rgb rgb(std::uint32_t hex) noexcept
 
 namespace details {
 
-// Non-constexpr sentinel declaration produces a clear compile-time diagnostic for out-of-range hex RGB values.
+// Non-constexpr sentinel produces a compile-time diagnostic for out-of-range hex RGB values.
 void invalid_hex_color_value();
 
 template <std::integral Int>
@@ -50,18 +58,9 @@ consteval Rgb parse_hex_rgb_int(Int value)
 
 } // namespace details
 
-// Structural NTTP wrapper accepting:
-//   - TextStyle tags:        info<rainbow>(...), info<accent>(...)
-//   - Named/solid Rgb:       info<green>(...), info<rgb(0x3EB498)>(...)
-//   - 24-bit hex integers:   info<0x3eb498>(...)
-//   - Gradient stop arrays:  info<presets::k_rose_ice>(...)
 struct ColorStyle
 {
-    static constexpr std::size_t k_max_stops = 16;
-
-    TextStyle m_style = TextStyle::eDefault;
-    std::size_t m_stop_count = 0;
-    Rgb m_stops[k_max_stops] {};
+    static constexpr std::size_t k_max_stops = config::k_max_color_stops;
 
     consteval ColorStyle(TextStyle style = TextStyle::eDefault) noexcept : m_style(style) {}
     consteval ColorStyle(Rgb color) noexcept : m_style(TextStyle::eDefault), m_stop_count(1), m_stops {color} {}
@@ -74,21 +73,30 @@ struct ColorStyle
     requires (N > 0 and N <= k_max_stops)
     consteval ColorStyle(const std::array<Rgb, N> & stops) noexcept : m_style(TextStyle::eDefault), m_stop_count(N)
     {
-        for (std::size_t i = 0; i < N; ++i) { m_stops[i] = stops[i]; }
+        std::ranges::copy(stops, m_stops);
     }
 
+    constexpr TextStyle getStyle() const noexcept { return m_style; }
+    constexpr std::size_t getStopCount() const noexcept { return m_stop_count; }
+    constexpr bool hasCustomStops() const noexcept { return m_stop_count > 0; }
+    constexpr std::span<const Rgb> getStops() const noexcept { return {m_stops, m_stop_count}; }
+
     template <std::size_t N>
+    requires (N <= k_max_stops)
     consteval std::array<Rgb, N> toArray() const noexcept
     {
         std::array<Rgb, N> out {};
-        for (std::size_t i = 0; i < N; ++i) { out[i] = m_stops[i]; }
+        std::ranges::copy_n(m_stops, N, out.begin());
         return out;
     }
+
+    TextStyle m_style = TextStyle::eDefault;
+    std::size_t m_stop_count = 0;
+    Rgb m_stops[k_max_stops] {};
 };
 
 using Palette = std::vector<Rgb>;
 
-// Backing buffer size and alignment requirements for fixed PMR allocation.
 struct StorageRequirements
 {
     template <typename Value>
@@ -104,6 +112,10 @@ struct StorageRequirements
         m_alignment = std::max(m_alignment, alignment);
         return *this;
     }
+    constexpr std::size_t getSizeInBytes() const noexcept { return m_size_in_bytes; }
+    constexpr std::size_t getAlignment() const noexcept { return m_alignment; }
+    constexpr bool isEmpty() const noexcept { return m_size_in_bytes == 0; }
+    constexpr bool operator==(const StorageRequirements &) const noexcept = default;
 
     std::size_t m_size_in_bytes = 0;
     std::size_t m_alignment = 1;
@@ -112,7 +124,6 @@ struct StorageRequirements
 constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept
 { return left += right; }
 
-// Result of a single cooperative drive or drain step.
 class StepReport
 {
 public:
@@ -147,11 +158,19 @@ private:
     std::error_code m_error_code {};
 };
 
-// Pure log record carrying unstyled UTF-8 payload.
-// Styling is strictly deferred to terminal sinks so file/structured sinks stay clean.
+// Styling is deferred to terminal sinks so file/structured sinks receive unstyled UTF-8.
 struct Record
 {
     using clock_t = std::chrono::system_clock;
+
+    constexpr clock_t::time_point getTimestamp() const noexcept { return m_timestamp; }
+    constexpr Level getLevel() const noexcept { return m_level; }
+    constexpr std::string_view getLoggerName() const noexcept { return m_logger_name; }
+    constexpr std::string_view getMessage() const noexcept { return m_message; }
+    constexpr const std::source_location & getLocation() const noexcept { return m_location; }
+    constexpr std::uint64_t getThreadId() const noexcept { return m_thread_id; }
+    constexpr TextStyle getStyle() const noexcept { return m_style; }
+    constexpr std::span<const Rgb> getCustomPalette() const noexcept { return m_custom_palette; }
 
     clock_t::time_point m_timestamp {};
     Level m_level = Level::eInfo;
@@ -166,17 +185,19 @@ struct Record
 template <typename... Args>
 struct FormatLocation
 {
-    std::format_string<Args...> m_format;
-    std::source_location m_location;
-
     template <typename S>
     requires std::convertible_to<const S &, std::string_view>
     consteval FormatLocation(const S & format_str, std::source_location location = std::source_location::current()) :
         m_format(format_str), m_location(location) {}
+
+    constexpr std::string_view getFormatString() const noexcept { return m_format.get(); }
+    constexpr const std::source_location & getLocation() const noexcept { return m_location; }
+
+    std::format_string<Args...> m_format;
+    std::source_location m_location;
 };
 
-// When level L is compiled out (L < k_compiled_min_level), skip capturing source_location
-// while retaining compile-time format string verification.
+// Compiled-out levels skip source_location capture while preserving compile-time format checks.
 template <Level L, typename... Args>
 using ActiveFormatLocation = std::conditional_t<is_compiled_level(L), FormatLocation<Args...>, std::format_string<Args...>>;
 

@@ -7,7 +7,6 @@
 LCF_LOG_EXPORT
 namespace lcf::log::presets {
 
-// High-contrast dark terminal theme combining violet-cyan neon accents with prism rainbow stops.
 inline Theme make_neon_prism_theme()
 {
     Theme theme;
