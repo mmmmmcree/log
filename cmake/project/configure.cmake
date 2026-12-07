@@ -26,15 +26,29 @@ if(NOT "${LCF_LOG_ACTIVE_LEVEL}" STREQUAL "")
     target_compile_definitions(${lib_target} PUBLIC LCF_LOG_ACTIVE_LEVEL=${_lcf_log_level_value})
 endif()
 
-# Library-private compilation settings; keep platform macros strictly out of public headers.
+# Library-private platform sources and compilation settings; keep platform macros strictly out of public headers.
 if(WIN32)
+    target_sources(${lib_target} PRIVATE
+        src/platform/platform_win32.cpp
+    )
     target_compile_definitions(${lib_target} PRIVATE
         NOMINMAX
         WIN32_LEAN_AND_MEAN
     )
-elseif(UNIX)
+elseif(APPLE)
+    target_sources(${lib_target} PRIVATE
+        src/platform/platform_macos.cpp
+    )
     find_package(Threads REQUIRED)
     target_link_libraries(${lib_target} PRIVATE Threads::Threads)
+elseif(UNIX)
+    target_sources(${lib_target} PRIVATE
+        src/platform/platform_linux.cpp
+    )
+    find_package(Threads REQUIRED)
+    target_link_libraries(${lib_target} PRIVATE Threads::Threads)
+else()
+    message(FATAL_ERROR "Unsupported platform for lcf::log.")
 endif()
 
 target_compile_options(${lib_target} PRIVATE
