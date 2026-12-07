@@ -28,23 +28,26 @@ endif()
 
 # Library-private platform sources and compilation settings; keep platform macros strictly out of public headers.
 if(WIN32)
-    target_sources(${lib_target} PRIVATE
-        src/platform/platform_win32.cpp
-    )
+    file(GLOB_RECURSE _platform_sources CONFIGURE_DEPENDS
+        RELATIVE "${lib_root}"
+        "${lib_root}/src/platform/win32/*.cpp")
+    target_sources(${lib_target} PRIVATE ${_platform_sources})
     target_compile_definitions(${lib_target} PRIVATE
         NOMINMAX
         WIN32_LEAN_AND_MEAN
     )
 elseif(APPLE)
-    target_sources(${lib_target} PRIVATE
-        src/platform/platform_macos.cpp
-    )
+    file(GLOB_RECURSE _platform_sources CONFIGURE_DEPENDS
+        RELATIVE "${lib_root}"
+        "${lib_root}/src/platform/macos/*.cpp")
+    target_sources(${lib_target} PRIVATE ${_platform_sources})
     find_package(Threads REQUIRED)
     target_link_libraries(${lib_target} PRIVATE Threads::Threads)
 elseif(UNIX)
-    target_sources(${lib_target} PRIVATE
-        src/platform/platform_linux.cpp
-    )
+    file(GLOB_RECURSE _platform_sources CONFIGURE_DEPENDS
+        RELATIVE "${lib_root}"
+        "${lib_root}/src/platform/linux/*.cpp")
+    target_sources(${lib_target} PRIVATE ${_platform_sources})
     find_package(Threads REQUIRED)
     target_link_libraries(${lib_target} PRIVATE Threads::Threads)
 else()

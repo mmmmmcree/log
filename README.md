@@ -15,7 +15,7 @@ Standalone C++23 compiled logging library (`lcf::log`, CMake target `LCFLog::log
 - **Concise core API with NTTP color styles**: Keep the call surface minimal (`trace`, `debug`, `info`, `warn`, `error`, `critical`) and opt into solid colors or gradients via non-type template arguments (`info<lcf::log::green>(...)`, `info<0x3eb498>(...)`, `info<lcf::log::rainbow>(...)`, `info<lcf::log::accent>(...)`, `warn<lcf::log::presets::k_rose_ice>(...)`).
 - **Color & theme presets**: Pure `constexpr` named solid colors (`lcf::log::green`, `red`, `cyan`, `mint`, ...) and gradient stop tables live under `include/log/presets/` (`k_prism_rainbow`, `k_violet_cyan`, `k_rose_ice`, `k_amber_coral`, `k_coral_crimson`, `make_neon_prism_theme()`).
 - **Zero internal threads (externally driven queued mode)**: `lcf::log` never owns or spawns a `std::thread`. In `DispatchMode::eQueued`, producers enqueue into a bounded ring buffer and notify a borrowed `AnyWakeableRef`; the host thread or event loop drives consumption via `drive_one()` / `drive_batch()` / `drain_all()` together with `can_wait()` / `is_idle()` / `request_stop()`.
-- **Cross-platform backends**: OS primitives are isolated in `src/platform/` with `platform_win32.cpp` (Windows), `platform_linux.cpp` (Linux), and `platform_macos.cpp` (macOS).
+- **Cross-platform backends**: OS primitives are isolated in `src/platform/{win32,linux,macos}/` with `win32/platform_win32.cpp` (Windows), `linux/platform_linux.cpp` (Linux), and `macos/platform_macos.cpp` (macOS).
 
 ## Build & Run
 

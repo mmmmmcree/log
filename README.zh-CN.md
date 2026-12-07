@@ -19,7 +19,7 @@
   * `lcf::log::warn<lcf::log::presets::k_rose_ice>(...)`
 * **独立颜色与主题预设目录**：纯 `constexpr` 命名单色（`green`、`red`、`cyan`、`mint` 等）与渐变色板存放在 `include/log/presets/`（`k_prism_rainbow`、`k_violet_cyan`、`k_rose_ice`、`k_amber_coral`、`k_coral_crimson`、`make_neon_prism_theme()`）。
 * **零内置线程（外部驱动的队列模式）**：库内不拥有也不创建任何 `std::thread`。在 `DispatchMode::eQueued` 模式下，生产者写入固定内存环形队列并通过 `AnyWakeableRef` 唤醒外部消费者；由宿主线程或事件循环通过 `drive_one()` / `drive_batch()` / `drain_all()` 配合 `can_wait()` / `is_idle()` / `request_stop()` 驱动消费。
-* **跨平台后端**：OS 相关逻辑集中在 `src/platform/`，已实现 `platform_win32.cpp`（Windows）、`platform_linux.cpp`（Linux）与 `platform_macos.cpp`（macOS）。
+* **跨平台后端**：OS 相关逻辑集中在 `src/platform/{win32,linux,macos}/`，已实现 `win32/platform_win32.cpp`（Windows）、`linux/platform_linux.cpp`（Linux）与 `macos/platform_macos.cpp`（macOS）。
 
 ## 构建与运行
 
