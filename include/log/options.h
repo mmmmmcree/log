@@ -516,7 +516,7 @@ public:
         if (not m_format.has_value()) { m_format = FormatOptions::make_default(); }
         return *m_format;
     }
-    LogOptions & setConsole(ConsoleSinkOptions options) { m_console_options = std::move(options); return *this; }
+    LogOptions & setConsoleOptions(ConsoleSinkOptions options) { m_console_options = std::move(options); return *this; }
     LogOptions & disableConsole() noexcept { m_console_options.reset(); return *this; }
     LogOptions & addFile(FileSinkOptions options) { m_file_options.push_back(std::move(options)); return *this; }
     LogOptions & addSink(AnySink sink)

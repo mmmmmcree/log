@@ -55,7 +55,7 @@ int main()
     options.setLoggerName("my_app")
         .setLevel(lcf::log::Level::eTrace)
         .setTheme(theme)
-        .setConsole(lcf::log::ConsoleSinkOptions {}.setShowSourceLocation(true));
+        .setConsoleOptions(lcf::log::ConsoleSinkOptions {}.setShowSourceLocation(true));
 
     // 可选：根据 options 计算精确字节数，用固定 PMR 缓冲区运行持久化 Logger
     const auto req = options.getStorageRequirements();

@@ -56,7 +56,7 @@ int main()
         .setLevel(llog::Level::eTrace)
         .setDispatchMode(llog::DispatchMode::eSync)
         .setTheme(theme)
-        .setConsole(llog::ConsoleSinkOptions {}
+        .setConsoleOptions(llog::ConsoleSinkOptions {}
             .setTarget(llog::ConsoleTarget::eStdout)
             .setColorMode(llog::ColorMode::eAuto)
             .setShowSourceLocation(true));
@@ -100,7 +100,7 @@ int main()
         .setWakeTarget(wake_signal)
         .setTheme(theme)
         .setFormat(std::move(custom_format))
-        .setConsole(llog::ConsoleSinkOptions {}
+        .setConsoleOptions(llog::ConsoleSinkOptions {}
             .setTarget(llog::ConsoleTarget::eStdout)
             .setColorMode(llog::ColorMode::eAuto));
 

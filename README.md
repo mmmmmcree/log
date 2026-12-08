@@ -51,7 +51,7 @@ int main()
     options.setLoggerName("my_app")
         .setLevel(lcf::log::Level::eTrace)
         .setTheme(theme)
-        .setConsole(lcf::log::ConsoleSinkOptions {}.setShowSourceLocation(true));
+        .setConsoleOptions(lcf::log::ConsoleSinkOptions {}.setShowSourceLocation(true));
 
     // Optional: back persistent Logger storage with a fixed PMR buffer.
     const auto req = options.getStorageRequirements();
