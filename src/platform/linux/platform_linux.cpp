@@ -10,8 +10,7 @@ namespace lcf::log::platform {
 
 ConsoleCapabilities probe_console(ConsoleStream stream) noexcept
 {
-    std::string_view term {};
-    ConsoleCapabilities caps = posix_details::probe_console_common(stream, term);
+    auto [caps, term] = posix_details::probe_console_common(stream);
     if (not caps.m_supports_ansi or caps.m_supports_truecolor) { return caps; }
     // Linux / WSL / modern terminal emulators commonly support 24-bit SGR without setting COLORTERM.
     caps.m_supports_truecolor = not posix_details::get_env_view("VTE_VERSION").empty()

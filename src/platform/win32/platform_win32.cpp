@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <ctime>
 #include <string>
 
@@ -14,9 +15,9 @@ namespace lcf::log::platform {
 
 namespace {
 
-HANDLE resolve_handle(ConsoleStream stream) noexcept;
-std::wstring get_env_wide(const wchar_t * name) noexcept;
-bool is_win10_truecolor_build() noexcept;
+[[nodiscard]] HANDLE resolve_handle(ConsoleStream stream) noexcept;
+[[nodiscard]] std::wstring get_env_wide(const wchar_t * name) noexcept;
+[[nodiscard]] bool is_win10_truecolor_build() noexcept;
 void write_bytes_all(HANDLE handle, std::string_view data) noexcept;
 void write_wide_all(HANDLE handle, std::wstring_view data) noexcept;
 
@@ -56,9 +57,9 @@ void write_console(ConsoleStream stream, std::string_view utf8_text, bool enable
     if (mode_changed) { SetConsoleMode(handle, orig_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING); }
     constexpr int k_stack_wide_cap = 4096;
     if (wide_len <= k_stack_wide_cap) {
-        wchar_t stack_wide[k_stack_wide_cap];
-        MultiByteToWideChar(CP_UTF8, 0, utf8_text.data(), utf8_len, stack_wide, wide_len);
-        write_wide_all(handle, std::wstring_view {stack_wide, static_cast<std::size_t>(wide_len)});
+        std::array<wchar_t, k_stack_wide_cap> stack_wide {};
+        MultiByteToWideChar(CP_UTF8, 0, utf8_text.data(), utf8_len, stack_wide.data(), wide_len);
+        write_wide_all(handle, std::wstring_view {stack_wide.data(), static_cast<std::size_t>(wide_len)});
     } else {
         std::wstring wide_buf(static_cast<std::size_t>(wide_len), L'\0');
         MultiByteToWideChar(CP_UTF8, 0, utf8_text.data(), utf8_len, wide_buf.data(), wide_len);

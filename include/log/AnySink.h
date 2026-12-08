@@ -47,22 +47,19 @@ public:
     requires sink_c<std::remove_cvref_t<T>>
         and (not std::same_as<std::remove_cvref_t<T>, AnySink>)
         and (not requires(const std::remove_cvref_t<T> & h) { { h.toAnySink() } noexcept -> std::same_as<AnySink>; })
-    AnySink(T && sink, std::pmr::memory_resource * resource_p = nullptr)
+    AnySink(T && sink, std::pmr::memory_resource & resource = *std::pmr::get_default_resource())
     {
         using SinkT = std::remove_cvref_t<T>;
-        auto & res = resource_p ? *resource_p : *std::pmr::get_default_resource();
-        std::pmr::polymorphic_allocator<SinkT> alloc {&res};
+        std::pmr::polymorphic_allocator<SinkT> alloc {&resource};
         m_storage_sp = std::allocate_shared<SinkT>(alloc, std::forward<T>(sink));
         m_vtable_p = &vtable_for<SinkT>();
     }
 public:
-    template <sink_c T>
-    static AnySink from_shared(std::shared_ptr<T> sink_sp) noexcept { return AnySink {std::move(sink_sp)}; }
-public:
-    explicit operator bool() const noexcept { return m_storage_sp != nullptr and m_vtable_p != nullptr; }
+    [[nodiscard]] explicit operator bool() const noexcept { return m_storage_sp != nullptr and m_vtable_p != nullptr; }
+    [[nodiscard]] bool operator==(const AnySink &) const noexcept = default;
     void write(const Record & record) const { if (m_vtable_p) { m_vtable_p->m_write_f(m_storage_sp.get(), record); } }
     void flush() const { if (m_vtable_p) { m_vtable_p->m_flush_f(m_storage_sp.get()); } }
-    bool shouldLog(Level level) const noexcept { return m_vtable_p ? m_vtable_p->m_should_log_f(m_storage_sp.get(), level) : false; }
+    [[nodiscard]] bool shouldLog(Level level) const noexcept { return m_vtable_p ? m_vtable_p->m_should_log_f(m_storage_sp.get(), level) : false; }
 private:
     template <sink_c T>
     static const VTable & vtable_for() noexcept

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 LCF_LOG_EXPORT
 namespace lcf::log {
@@ -54,14 +55,6 @@ enum class OverflowPolicy : std::uint8_t
     eSyncFallback = 2,
 };
 
-enum class StepStatus : std::uint8_t
-{
-    eIdle = 0,
-    eSucceeded = 1,
-    eStopped = 2,
-    eFailed = 3,
-};
-
 enum class SectionKind : std::uint8_t
 {
     eTimestamp = 0,
@@ -93,22 +86,22 @@ inline constexpr TextStyle default_style = TextStyle::eDefault;
 inline constexpr TextStyle rainbow = TextStyle::eRainbow;
 inline constexpr TextStyle accent = TextStyle::eAccent;
 
-constexpr bool is_compiled_level(Level level) noexcept
+[[nodiscard]] constexpr bool is_compiled_level(Level level) noexcept
 {
     return level >= k_compiled_min_level and k_compiled_min_level != Level::eOff;
 }
 
-constexpr std::size_t level_index(Level level) noexcept
+[[nodiscard]] constexpr std::size_t level_index(Level level) noexcept
 {
-    return static_cast<std::size_t>(level);
+    return std::to_underlying(level);
 }
 
-constexpr std::size_t section_index(SectionKind kind) noexcept
+[[nodiscard]] constexpr std::size_t section_index(SectionKind kind) noexcept
 {
-    return static_cast<std::size_t>(kind);
+    return std::to_underlying(kind);
 }
 
-constexpr std::string_view level_name(Level level) noexcept
+[[nodiscard]] constexpr std::string_view level_name(Level level) noexcept
 {
     constexpr std::array<std::string_view, k_level_count> k_names {
         "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "CRIT", "OFF",
@@ -117,7 +110,7 @@ constexpr std::string_view level_name(Level level) noexcept
     return idx < k_names.size() ? k_names[idx] : std::string_view {"UNKNOWN"};
 }
 
-constexpr std::string_view level_short_name(Level level) noexcept
+[[nodiscard]] constexpr std::string_view level_short_name(Level level) noexcept
 {
     constexpr std::array<std::string_view, k_level_count> k_names {
         "TRC", "DBG", "INF", "WRN", "ERR", "CRT", "OFF",

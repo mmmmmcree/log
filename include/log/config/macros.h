@@ -1,8 +1,9 @@
 #pragma once
 
-// The module interface overrides this locally after loading external headers.
-#ifndef LCF_LOG_EXPORT
-#define LCF_LOG_EXPORT
+#if defined(LCF_LOG_BUILDING_MODULE)
+    #define LCF_LOG_EXPORT export
+#else
+    #define LCF_LOG_EXPORT
 #endif
 
 // Levels strictly below LCF_LOG_ACTIVE_LEVEL compile down to empty no-op functions.

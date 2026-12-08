@@ -23,8 +23,12 @@ struct Utf8Unit
     std::size_t m_next = 0;
 };
 
-Rgb blend_rgb(Rgb lhs, Rgb rhs, double t) noexcept;
-double wrap_phase_unit(double t, bool ping_pong) noexcept;
+constexpr std::size_t k_sgr_buffer_bytes = 32u;
+constexpr std::uint32_t k_utf8_payload_mask = 0x3Fu;
+constexpr unsigned k_utf8_payload_bits = 6u;
+
+[[nodiscard]] Rgb blend_rgb(Rgb lhs, Rgb rhs, double t) noexcept;
+[[nodiscard]] double wrap_phase_unit(double t, bool ping_pong) noexcept;
 void emit_solid_to_writer(details::BoundedWriter & out, std::string_view utf8_text, Rgb color, bool bold) noexcept;
 void emit_gradient_to_writer(details::BoundedWriter & out, std::string_view utf8_text, std::span<const Rgb> stops, bool bold, double phase_shift, bool wrap) noexcept;
 void emit_solid_to_string(std::string & out, std::string_view utf8_text, Rgb color, bool bold);
@@ -94,12 +98,12 @@ Rgb blend_rgb(Rgb lhs, Rgb rhs, double t) noexcept
 }
 
 // Unsigned wrap-around range check: tests lo <= cp <= hi in a single unsigned comparison.
-constexpr bool in_codepoint_range(std::uint32_t cp, std::uint32_t lo, std::uint32_t hi) noexcept
+[[nodiscard]] constexpr bool in_codepoint_range(std::uint32_t cp, std::uint32_t lo, std::uint32_t hi) noexcept
 {
     return (cp - lo) <= (hi - lo);
 }
 
-constexpr bool is_wide_codepoint(std::uint32_t cp) noexcept
+[[nodiscard]] constexpr bool is_wide_codepoint(std::uint32_t cp) noexcept
 {
     if (cp < 0x1100u) { return false; }
     constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 9> k_wide_ranges {{
@@ -110,25 +114,25 @@ constexpr bool is_wide_codepoint(std::uint32_t cp) noexcept
     return stdr::any_of(k_wide_ranges, [cp](const auto & range) noexcept { return in_codepoint_range(cp, range.first, range.second); });
 }
 
-constexpr bool is_zero_width_codepoint(std::uint32_t cp) noexcept
+[[nodiscard]] constexpr bool is_zero_width_codepoint(std::uint32_t cp) noexcept
 {
     return in_codepoint_range(cp, 0x0300u, 0x036Fu) or in_codepoint_range(cp, 0xFE00u, 0xFE0Fu) or cp == 0x200Du;
 }
 
-constexpr Utf8Unit next_utf8_unit(std::string_view text, std::size_t pos) noexcept
+[[nodiscard]] constexpr Utf8Unit next_utf8_unit(std::string_view text, std::size_t pos) noexcept
 {
     const auto b0 = static_cast<std::uint8_t>(text[pos]);
-    std::size_t len = 1;
+    std::size_t len = 1u;
     std::uint32_t cp = b0;
     const std::size_t expected = details::utf8_lead_length(b0);
-    if (expected > 1 and pos + expected <= text.size()) {
+    if (expected > 1u and pos + expected <= text.size()) {
         // Payload mask for 2/3/4-byte lead bytes is (0x7Fu >> expected) -> 0x1F, 0x0F, 0x07.
         std::uint32_t decoded = b0 & (0x7Fu >> expected);
         bool valid = true;
-        for (std::size_t i = 1; i < expected; ++i) {
+        for (std::size_t i = 1u; i < expected; ++i) {
             const auto bi = static_cast<std::uint8_t>(text[pos + i]);
-            if ((bi & 0xC0u) != 0x80u) { valid = false; break; }
-            decoded = (decoded << 6) | (bi & 0x3Fu);
+            if (not details::is_utf8_continuation(bi)) { valid = false; break; }
+            decoded = (decoded << k_utf8_payload_bits) | (bi & k_utf8_payload_mask);
         }
         if (valid) { len = expected; cp = decoded; }
     }
@@ -136,7 +140,7 @@ constexpr Utf8Unit next_utf8_unit(std::string_view text, std::size_t pos) noexce
     return Utf8Unit {text.substr(pos, len), cp, width, pos + len};
 }
 
-constexpr int measure_utf8_columns(std::string_view text) noexcept
+[[nodiscard]] constexpr int measure_utf8_columns(std::string_view text) noexcept
 {
     int total_cols = 0;
     for (std::size_t pos = 0; pos < text.size(); ) {
@@ -147,9 +151,9 @@ constexpr int measure_utf8_columns(std::string_view text) noexcept
     return total_cols;
 }
 
-std::string_view format_sgr_fg(char (&buf)[32], Rgb color, bool bold) noexcept
+[[nodiscard]] std::string_view format_sgr_fg(std::array<char, k_sgr_buffer_bytes> & buf, Rgb color, bool bold) noexcept
 {
-    details::BoundedWriter writer {buf, sizeof(buf)};
+    details::BoundedWriter writer {buf};
     writer.append(bold ? "\x1b[1;38;2;" : "\x1b[38;2;");
     writer.appendUint(color.m_r);
     writer.push_back(';');
@@ -164,7 +168,7 @@ template <typename SinkFn>
 void emit_solid_impl(SinkFn && append_sv, std::string_view utf8_text, Rgb color, bool bold)
 {
     if (utf8_text.empty()) { return; }
-    char buf[32];
+    std::array<char, k_sgr_buffer_bytes> buf {};
     append_sv(format_sgr_fg(buf, color, bold));
     append_sv(utf8_text);
     append_sv("\x1b[0m");
@@ -184,7 +188,7 @@ void emit_gradient_impl(SinkFn && append_sv, std::string_view utf8_text, std::sp
     Rgb last_color {};
     bool has_color = false;
     bool emitted_any_sgr = false;
-    char sgr_buf[32];
+    std::array<char, k_sgr_buffer_bytes> sgr_buf {};
     for (std::size_t pos = 0; pos < utf8_text.size(); ) {
         const Utf8Unit unit = next_utf8_unit(utf8_text, pos);
         pos = unit.m_next;

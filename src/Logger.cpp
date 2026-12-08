@@ -1,5 +1,5 @@
 #include <log/Logger.h>
-#include <log/core/error.h>
+#include <log/error.h>
 
 #include "internal/BoundedWriter.h"
 #include "internal/runtime_config.h"
@@ -22,13 +22,13 @@ namespace {
 
 namespace stdr = std::ranges;
 
-constexpr std::size_t k_stack_format_cap = 1024;
-constexpr std::size_t k_inline_sink_snapshot_cap = 8;
+constexpr std::size_t k_stack_format_cap = 1024u;
+constexpr std::size_t k_inline_sink_snapshot_cap = 8u;
 
-ConsoleSinkOptions resolve_console_options(const LogOptions & options);
-FileSinkOptions resolve_file_options(const LogOptions & options, const FileSinkOptions & raw_opt);
-std::size_t compute_effective_batch_capacity(const LogOptions & options) noexcept;
-std::size_t compute_effective_sink_capacity(const LogOptions & options) noexcept;
+[[nodiscard]] ConsoleSinkOptions resolve_console_options(const LogOptions & options);
+[[nodiscard]] FileSinkOptions resolve_file_options(const LogOptions & options, const FileSinkOptions & raw_options);
+[[nodiscard]] std::size_t compute_effective_batch_capacity(const LogOptions & options) noexcept;
+[[nodiscard]] std::size_t compute_effective_sink_capacity(const LogOptions & options) noexcept;
 
 } // namespace
 
@@ -67,43 +67,49 @@ struct Logger::Impl
         bool m_sync_fallback = false;
         AnyWakeableRef m_wake_target {};
     };
-
+public:
+    [[nodiscard]] static StorageRequirements storage_requirements(const LogOptions & options) noexcept;
+    [[nodiscard]] static std::expected<std::shared_ptr<Impl>, std::error_code> create(const LogOptions & options) noexcept;
+public:
     Impl(std::pmr::memory_resource & resource, Config cfg);
+    Impl(const Impl &) = delete;
+    Impl & operator=(const Impl &) = delete;
     ~Impl() noexcept;
-
+public:
+    [[nodiscard]] Record makeRecord(Level level, std::string_view message, std::source_location location, TextStyle style, std::span<const Rgb> custom_palette) const noexcept;
+    void flush() noexcept;
+    void submit(const Record & record) noexcept;
+    std::size_t dispatchQueued(std::size_t max_count) noexcept;
+    std::size_t drainQueued() noexcept;
+private:
     template <typename Fn>
     void forEachSink(Fn && fn) noexcept;
-    Record makeRecord(Level level, std::string_view message, std::source_location location, TextStyle style, std::span<const Rgb> custom_palette) const noexcept;
     void dispatchToSinks(const Record & record) noexcept;
     void dispatchSlot(const QueuedSlot & slot, const char * msg_data_p) noexcept;
-    void flush() noexcept;
     void writeSlotLocked(std::size_t slot_index, const Record & record) noexcept;
     void pushSlotLocked(const Record & record) noexcept;
     void overwriteOldestLocked(const Record & record) noexcept;
-    EnqueueResult tryEnqueue(const Record & record) noexcept;
-    void submit(const Record & record) noexcept;
-    std::size_t popBatch(std::size_t chunk_limit, bool & stopped_now) noexcept;
-    StepReport driveBatch(std::size_t max_count) noexcept;
-    StepReport drainAll() noexcept;
-
+    [[nodiscard]] EnqueueResult tryEnqueue(const Record & record) noexcept;
+    [[nodiscard]] std::size_t popBatch(std::size_t chunk_limit) noexcept;
+public:
     std::pmr::memory_resource * m_resource_p = nullptr;
     std::pmr::string m_name;
     DispatchMode m_dispatch_mode = config::k_default_dispatch_mode;
     OverflowPolicy m_overflow_policy = config::k_default_overflow_policy;
     std::size_t m_max_message_bytes = config::k_default_max_message_bytes;
     std::size_t m_batch_capacity = 0;
-    std::atomic<std::uint8_t> m_min_level {static_cast<std::uint8_t>(config::k_default_level)};
-    std::atomic<std::uint8_t> m_flush_level {static_cast<std::uint8_t>(Level::eOff)};
+    std::atomic<std::uint8_t> m_min_level {std::to_underlying(config::k_default_level)};
+    std::atomic<std::uint8_t> m_flush_level {std::to_underlying(Level::eOff)};
 
-    mutable std::mutex m_sinks_mutex;
+    mutable std::mutex m_sinks_mutex {};
     std::pmr::vector<AnySink> m_sinks;
-    ConsoleSink m_console_sink;
+    ConsoleSink m_console_sink {};
     std::pmr::vector<FileSink> m_file_sinks;
 
-    std::mutex m_format_mutex;
+    std::mutex m_format_mutex {};
     std::pmr::vector<char> m_format_buf;
 
-    mutable std::mutex m_queue_mutex;
+    mutable std::mutex m_queue_mutex {};
     std::pmr::vector<QueuedSlot> m_ring;
     std::pmr::vector<char> m_ring_storage;
     std::size_t m_head = 0;
@@ -111,15 +117,94 @@ struct Logger::Impl
     std::size_t m_count = 0;
     AnyWakeableRef m_wake_target {};
 
-    std::mutex m_drive_mutex;
+    std::mutex m_drive_mutex {};
     std::pmr::vector<QueuedSlot> m_batch_slots;
     std::pmr::vector<char> m_batch_storage;
 
     std::atomic<std::size_t> m_pending_count {0};
     std::atomic<std::uint64_t> m_dropped_count {0};
     std::atomic<bool> m_stop_requested {false};
-    std::atomic<bool> m_stopped {false};
 };
+
+StorageRequirements Logger::Impl::storage_requirements(const LogOptions & options) noexcept
+{
+    StorageRequirements req {};
+    req += details::storage_for_shared<Logger::Impl>();
+    req += details::storage_for_string(options.getLoggerName().size());
+    req += details::storage_for_vector<AnySink>(compute_effective_sink_capacity(options));
+    if (not options.getFileOptions().empty()) { req += details::storage_for_vector<FileSink>(options.getFileOptions().size()); }
+    const std::size_t max_msg = options.getMaxMessageBytes();
+    const std::size_t max_line = options.getMaxLineBytes();
+    if (max_msg > k_stack_format_cap) { req += details::storage_for_vector<char>(max_msg); }
+    if (options.getDispatchMode() == DispatchMode::eQueued and options.getQueueCapacity() > 0u) {
+        const std::size_t batch_cap = compute_effective_batch_capacity(options);
+        req += details::storage_for_vector<QueuedSlot>(options.getQueueCapacity());
+        req += details::storage_for_vector<char>(options.getQueueCapacity() * max_msg);
+        req += details::storage_for_vector<QueuedSlot>(batch_cap);
+        req += details::storage_for_vector<char>(batch_cap * max_msg);
+    }
+    if (options.hasConsole()) { req += details::SinkAccess::console_storage_requirements(resolve_console_options(options), max_msg, max_line); }
+    for (const auto & raw_file_opt : options.getFileOptions()) {
+        req += details::SinkAccess::file_storage_requirements(resolve_file_options(options, raw_file_opt), max_msg, max_line);
+    }
+    return req;
+}
+
+std::expected<std::shared_ptr<Logger::Impl>, std::error_code> Logger::Impl::create(const LogOptions & options) noexcept
+{
+    if (options.getDispatchMode() == DispatchMode::eQueued and options.getQueueCapacity() == 0u) {
+        return std::unexpected(make_error_code(errc::invalid_queue_capacity));
+    }
+    if (options.getMaxMessageBytes() == 0u or options.getMaxLineBytes() < details::k_min_line_bytes) {
+        return std::unexpected(make_error_code(errc::invalid_buffer_size));
+    }
+    auto & resource = options.getMemoryResource();
+    const std::size_t max_msg = options.getMaxMessageBytes();
+    const std::size_t max_line = options.getMaxLineBytes();
+    const std::size_t batch_cap = compute_effective_batch_capacity(options);
+    const std::size_t sink_cap = compute_effective_sink_capacity(options);
+    try {
+        std::vector<AnySink> sinks;
+        sinks.reserve(sink_cap);
+        ConsoleSink console_sink {};
+        if (options.hasConsole()) {
+            console_sink = details::SinkAccess::make_console_pmr(resolve_console_options(options), max_msg, max_line, resource);
+            sinks.emplace_back(console_sink);
+        }
+        std::vector<FileSink> file_sinks;
+        file_sinks.reserve(options.getFileOptions().size());
+        for (const auto & raw_file_opt : options.getFileOptions()) {
+            auto file_sink = details::SinkAccess::make_file_pmr(resolve_file_options(options, raw_file_opt), max_msg, max_line, resource);
+            if (not file_sink) { return std::unexpected(file_sink.error()); }
+            sinks.emplace_back(*file_sink);
+            file_sinks.push_back(std::move(*file_sink));
+        }
+        for (const auto & extra : options.getExtraSinks()) {
+            if (extra) { sinks.push_back(extra); }
+        }
+        std::pmr::polymorphic_allocator<Impl> alloc {&resource};
+        Config cfg {
+            .m_name = options.getLoggerName(),
+            .m_sink_capacity = sink_cap,
+            .m_initial_sinks = sinks,
+            .m_console_sink = std::move(console_sink),
+            .m_file_sinks = file_sinks,
+            .m_level = options.getLevel(),
+            .m_flush_level = options.getFlushLevel().value_or(Level::eOff),
+            .m_dispatch_mode = options.getDispatchMode(),
+            .m_queue_capacity = options.getQueueCapacity(),
+            .m_batch_capacity = batch_cap,
+            .m_max_message_bytes = max_msg,
+            .m_overflow_policy = options.getOverflowPolicy(),
+            .m_wake_target = options.getWakeTarget(),
+        };
+        return std::allocate_shared<Impl>(alloc, resource, std::move(cfg));
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(make_error_code(errc::out_of_memory));
+    } catch (...) {
+        return std::unexpected(make_error_code(errc::unexpected_exception));
+    }
+}
 
 Logger::Impl::Impl(std::pmr::memory_resource & resource, Config cfg) :
     m_resource_p(&resource),
@@ -128,8 +213,8 @@ Logger::Impl::Impl(std::pmr::memory_resource & resource, Config cfg) :
     m_overflow_policy(cfg.m_overflow_policy),
     m_max_message_bytes(cfg.m_max_message_bytes),
     m_batch_capacity(cfg.m_batch_capacity),
-    m_min_level(static_cast<std::uint8_t>(cfg.m_level)),
-    m_flush_level(static_cast<std::uint8_t>(cfg.m_flush_level)),
+    m_min_level(std::to_underlying(cfg.m_level)),
+    m_flush_level(std::to_underlying(cfg.m_flush_level)),
     m_sinks(&resource),
     m_console_sink(std::move(cfg.m_console_sink)),
     m_file_sinks(&resource),
@@ -140,7 +225,7 @@ Logger::Impl::Impl(std::pmr::memory_resource & resource, Config cfg) :
     m_batch_slots(&resource),
     m_batch_storage(&resource)
 {
-    if (cfg.m_sink_capacity > 0) {
+    if (cfg.m_sink_capacity > 0u) {
         m_sinks.reserve(cfg.m_sink_capacity);
         for (const auto & sink : cfg.m_initial_sinks) {
             if (sink) { m_sinks.push_back(sink); }
@@ -150,7 +235,7 @@ Logger::Impl::Impl(std::pmr::memory_resource & resource, Config cfg) :
         m_file_sinks.assign(cfg.m_file_sinks.begin(), cfg.m_file_sinks.end());
     }
     if (m_max_message_bytes > k_stack_format_cap) { m_format_buf.assign(m_max_message_bytes, '\0'); }
-    if (m_dispatch_mode == DispatchMode::eQueued and cfg.m_queue_capacity > 0) {
+    if (m_dispatch_mode == DispatchMode::eQueued and cfg.m_queue_capacity > 0u) {
         m_ring.assign(cfg.m_queue_capacity, QueuedSlot {});
         m_ring_storage.assign(cfg.m_queue_capacity * m_max_message_bytes, '\0');
         m_batch_slots.assign(m_batch_capacity, QueuedSlot {});
@@ -160,7 +245,7 @@ Logger::Impl::Impl(std::pmr::memory_resource & resource, Config cfg) :
 
 Logger::Impl::~Impl() noexcept
 {
-    if (m_dispatch_mode == DispatchMode::eQueued and m_pending_count.load(std::memory_order_acquire) > 0) { (void)this->drainAll(); }
+    if (m_dispatch_mode == DispatchMode::eQueued and m_pending_count.load(std::memory_order_acquire) > 0u) { this->drainQueued(); }
     this->flush();
 }
 
@@ -252,7 +337,7 @@ void Logger::Impl::writeSlotLocked(std::size_t slot_index, const Record & record
 void Logger::Impl::pushSlotLocked(const Record & record) noexcept
 {
     this->writeSlotLocked(m_tail, record);
-    m_tail = (m_tail + 1) % m_ring.size();
+    m_tail = (m_tail + 1u) % m_ring.size();
     ++m_count;
     m_pending_count.store(m_count, std::memory_order_release);
 }
@@ -260,14 +345,18 @@ void Logger::Impl::pushSlotLocked(const Record & record) noexcept
 void Logger::Impl::overwriteOldestLocked(const Record & record) noexcept
 {
     this->writeSlotLocked(m_tail, record);
-    m_tail = (m_tail + 1) % m_ring.size();
+    m_tail = (m_tail + 1u) % m_ring.size();
     m_head = m_tail;
-    m_dropped_count.fetch_add(1, std::memory_order_relaxed);
+    m_dropped_count.fetch_add(1u, std::memory_order_relaxed);
 }
 
 Logger::Impl::EnqueueResult Logger::Impl::tryEnqueue(const Record & record) noexcept
 {
     std::scoped_lock lock {m_queue_mutex};
+    if (m_stop_requested.load(std::memory_order_acquire)) {
+        m_dropped_count.fetch_add(1u, std::memory_order_relaxed);
+        return {};
+    }
     if (m_ring.empty()) { return {.m_sync_fallback = true}; }
     if (m_count < m_ring.size()) {
         this->pushSlotLocked(record);
@@ -275,7 +364,7 @@ Logger::Impl::EnqueueResult Logger::Impl::tryEnqueue(const Record & record) noex
     }
     EnqueueResult result {};
     switch (m_overflow_policy) {
-        case OverflowPolicy::eDropNewest: { m_dropped_count.fetch_add(1, std::memory_order_relaxed); } break;
+        case OverflowPolicy::eDropNewest: { m_dropped_count.fetch_add(1u, std::memory_order_relaxed); } break;
         case OverflowPolicy::eDropOldest: { this->overwriteOldestLocked(record); result.m_wake_target = m_wake_target; } break;
         case OverflowPolicy::eSyncFallback: { result.m_sync_fallback = true; } break;
     }
@@ -285,151 +374,63 @@ Logger::Impl::EnqueueResult Logger::Impl::tryEnqueue(const Record & record) noex
 void Logger::Impl::submit(const Record & record) noexcept
 {
     if (m_dispatch_mode == DispatchMode::eSync) { this->dispatchToSinks(record); return; }
-    if (m_stop_requested.load(std::memory_order_acquire)) { m_dropped_count.fetch_add(1, std::memory_order_relaxed); return; }
+    if (m_stop_requested.load(std::memory_order_acquire)) { m_dropped_count.fetch_add(1u, std::memory_order_relaxed); return; }
     const EnqueueResult res = this->tryEnqueue(record);
     if (res.m_sync_fallback) { this->dispatchToSinks(record); return; }
     res.m_wake_target.wake();
 }
 
-std::size_t Logger::Impl::popBatch(std::size_t chunk_limit, bool & stopped_now) noexcept
+std::size_t Logger::Impl::popBatch(std::size_t chunk_limit) noexcept
 {
     std::scoped_lock lock {m_queue_mutex};
-    if (m_count == 0) {
-        stopped_now = m_stop_requested.load(std::memory_order_acquire);
-        if (stopped_now) { m_stopped.store(true, std::memory_order_release); }
-        return 0;
-    }
+    if (m_count == 0u) { return 0u; }
     const std::size_t taken = std::min(chunk_limit, m_count);
-    for (std::size_t i = 0; i < taken; ++i) {
+    for (std::size_t i = 0u; i < taken; ++i) {
         const QueuedSlot & src_slot = m_ring[m_head];
         m_batch_slots[i] = src_slot;
-        if (src_slot.m_message_len > 0) {
+        if (src_slot.m_message_len > 0u) {
             std::memcpy(m_batch_storage.data() + i * m_max_message_bytes, m_ring_storage.data() + m_head * m_max_message_bytes, src_slot.m_message_len);
         }
-        m_head = (m_head + 1) % m_ring.size();
+        m_head = (m_head + 1u) % m_ring.size();
         --m_count;
     }
     m_pending_count.store(m_count, std::memory_order_release);
     return taken;
 }
 
-StepReport Logger::Impl::driveBatch(std::size_t max_count) noexcept
+std::size_t Logger::Impl::dispatchQueued(std::size_t max_count) noexcept
 {
-    if (m_dispatch_mode == DispatchMode::eSync) {
-        if (not m_stop_requested.load(std::memory_order_acquire)) { return StepReport::make_from_idle(); }
-        m_stopped.store(true, std::memory_order_release);
-        return StepReport::make_from_stopped();
-    }
-    if (max_count == 0 or m_batch_capacity == 0) { return StepReport::make_from_idle(); }
+    if (m_dispatch_mode == DispatchMode::eSync or max_count == 0u or m_batch_capacity == 0u) { return 0u; }
     std::scoped_lock drive_lock {m_drive_mutex};
-    std::uint64_t total_dispatched = 0;
+    std::size_t total_dispatched = 0u;
     while (total_dispatched < max_count) {
-        const std::size_t chunk_limit = std::min(m_batch_capacity, static_cast<std::size_t>(max_count - total_dispatched));
-        bool stopped_now = false;
-        const std::size_t taken = this->popBatch(chunk_limit, stopped_now);
-        if (taken == 0) {
-            if (stopped_now) { return StepReport::make_from_stopped(total_dispatched); }
-            return total_dispatched > 0 ? StepReport::make_from_succeeded(total_dispatched) : StepReport::make_from_idle();
-        }
-        for (std::size_t i = 0; i < taken; ++i) {
+        const std::size_t chunk_limit = std::min(m_batch_capacity, max_count - total_dispatched);
+        const std::size_t popped = this->popBatch(chunk_limit);
+        if (popped == 0u) { break; }
+        for (std::size_t i = 0u; i < popped; ++i) {
             this->dispatchSlot(m_batch_slots[i], m_batch_storage.data() + i * m_max_message_bytes);
         }
-        total_dispatched += static_cast<std::uint64_t>(taken);
-        if (taken < chunk_limit) { break; }
+        total_dispatched += popped;
+        if (popped < chunk_limit) { break; }
     }
-    return StepReport::make_from_succeeded(total_dispatched);
+    return total_dispatched;
 }
 
-StepReport Logger::Impl::drainAll() noexcept
+std::size_t Logger::Impl::drainQueued() noexcept
 {
-    std::uint64_t total = 0;
-    const std::size_t step_size = m_batch_capacity > 0 ? m_batch_capacity : config::k_default_batch_capacity;
+    std::size_t total = 0u;
+    const std::size_t step_size = m_batch_capacity > 0u ? m_batch_capacity : config::k_default_batch_capacity;
     while (true) {
-        const StepReport report = this->driveBatch(step_size);
-        total += report.getCount();
-        if (not report.isSucceeded()) {
+        const std::size_t dispatched = this->dispatchQueued(step_size);
+        total += dispatched;
+        if (dispatched == 0u) {
             this->flush();
-            if (report.isStopped()) { return StepReport::make_from_stopped(total); }
-            return total > 0 ? StepReport::make_from_succeeded(total) : StepReport::make_from_idle();
+            return total;
         }
     }
 }
 
-StorageRequirements LogOptions::getStorageRequirements() const noexcept
-{
-    StorageRequirements req {};
-    req += details::storage_for_shared<Logger::Impl>();
-    req += details::storage_for_string(m_logger_name.size());
-    req += details::storage_for_vector<AnySink>(compute_effective_sink_capacity(*this));
-    if (not m_file_options.empty()) { req += details::storage_for_vector<FileSink>(m_file_options.size()); }
-    const std::size_t max_msg = m_max_message_bytes;
-    const std::size_t max_line = m_max_line_bytes;
-    if (max_msg > k_stack_format_cap) { req += details::storage_for_vector<char>(max_msg); }
-    if (m_dispatch_mode == DispatchMode::eQueued and m_queue_capacity > 0) {
-        const std::size_t batch_cap = compute_effective_batch_capacity(*this);
-        req += details::storage_for_vector<Logger::Impl::QueuedSlot>(m_queue_capacity);
-        req += details::storage_for_vector<char>(m_queue_capacity * max_msg);
-        req += details::storage_for_vector<Logger::Impl::QueuedSlot>(batch_cap);
-        req += details::storage_for_vector<char>(batch_cap * max_msg);
-    }
-    if (m_console_options.has_value()) { req += details::SinkAccess::console_storage_requirements(resolve_console_options(*this), max_msg, max_line); }
-    for (const auto & raw_file_opt : m_file_options) {
-        req += details::SinkAccess::file_storage_requirements(resolve_file_options(*this, raw_file_opt), max_msg, max_line);
-    }
-    return req;
-}
-
-std::expected<Logger, std::error_code> Logger::create(LogOptions options)
-{
-    if (options.getDispatchMode() == DispatchMode::eQueued and options.getQueueCapacity() == 0) { return std::unexpected(make_error_code(errc::invalid_queue_capacity)); }
-    if (options.getMaxMessageBytes() == 0 or options.getMaxLineBytes() < details::k_min_line_bytes) { return std::unexpected(make_error_code(errc::invalid_buffer_size)); }
-    auto & resource = options.getMemoryResource();
-    const std::size_t max_msg = options.getMaxMessageBytes();
-    const std::size_t max_line = options.getMaxLineBytes();
-    const std::size_t batch_cap = compute_effective_batch_capacity(options);
-    const std::size_t sink_cap = compute_effective_sink_capacity(options);
-    try {
-        std::vector<AnySink> sinks;
-        sinks.reserve(sink_cap);
-        ConsoleSink console_sink;
-        if (options.hasConsole()) {
-            console_sink = details::SinkAccess::make_console_pmr(resolve_console_options(options), max_msg, max_line, resource);
-            sinks.emplace_back(console_sink);
-        }
-        std::vector<FileSink> file_sinks;
-        file_sinks.reserve(options.getFileOptions().size());
-        for (const auto & raw_file_opt : options.getFileOptions()) {
-            auto file_sink = details::SinkAccess::try_make_file_pmr(resolve_file_options(options, raw_file_opt), max_msg, max_line, resource);
-            if (not file_sink) { return std::unexpected(file_sink.error()); }
-            sinks.emplace_back(*file_sink);
-            file_sinks.push_back(std::move(*file_sink));
-        }
-        for (const auto & extra : options.getExtraSinks()) {
-            if (extra) { sinks.push_back(extra); }
-        }
-        std::pmr::polymorphic_allocator<Impl> alloc {&resource};
-        Impl::Config cfg {
-            .m_name = options.getLoggerName(),
-            .m_sink_capacity = sink_cap,
-            .m_initial_sinks = sinks,
-            .m_console_sink = std::move(console_sink),
-            .m_file_sinks = file_sinks,
-            .m_level = options.getLevel(),
-            .m_flush_level = options.getFlushLevel().value_or(Level::eOff),
-            .m_dispatch_mode = options.getDispatchMode(),
-            .m_queue_capacity = options.getQueueCapacity(),
-            .m_batch_capacity = batch_cap,
-            .m_max_message_bytes = max_msg,
-            .m_overflow_policy = options.getOverflowPolicy(),
-            .m_wake_target = options.getWakeTarget(),
-        };
-        return Logger {std::allocate_shared<Impl>(alloc, resource, std::move(cfg))};
-    } catch (const std::bad_alloc &) {
-        return std::unexpected(make_error_code(errc::out_of_memory));
-    }
-}
-
-Logger::Logger(std::string name, std::vector<AnySink> sinks)
+Logger::Logger(std::string_view name, std::vector<AnySink> sinks)
 {
     auto & resource = *std::pmr::get_default_resource();
     std::pmr::polymorphic_allocator<Impl> alloc {&resource};
@@ -440,13 +441,13 @@ Logger::Logger(std::string name, std::vector<AnySink> sinks)
 Logger::~Logger() noexcept = default;
 
 std::string_view Logger::getName() const noexcept { return m_impl_sp ? std::string_view {m_impl_sp->m_name.data(), m_impl_sp->m_name.size()} : std::string_view {}; }
-void Logger::setLevel(Level level) noexcept { if (m_impl_sp) { m_impl_sp->m_min_level.store(static_cast<std::uint8_t>(level), std::memory_order_relaxed); } }
+void Logger::setLevel(Level level) noexcept { if (m_impl_sp) { m_impl_sp->m_min_level.store(std::to_underlying(level), std::memory_order_relaxed); } }
 Level Logger::getLevel() const noexcept { return m_impl_sp ? static_cast<Level>(m_impl_sp->m_min_level.load(std::memory_order_relaxed)) : Level::eOff; }
 
 void Logger::setFlushLevel(Level level) noexcept
 {
     if (not m_impl_sp) { return; }
-    m_impl_sp->m_flush_level.store(static_cast<std::uint8_t>(level), std::memory_order_relaxed);
+    m_impl_sp->m_flush_level.store(std::to_underlying(level), std::memory_order_relaxed);
     std::scoped_lock lock {m_impl_sp->m_sinks_mutex};
     for (auto & file_sink : m_impl_sp->m_file_sinks) { file_sink.setFlushLevel(level); }
 }
@@ -480,7 +481,7 @@ FileSink Logger::getFileSink(std::size_t index) const noexcept
 
 std::size_t Logger::getFileSinkCount() const noexcept
 {
-    if (not m_impl_sp) { return 0; }
+    if (not m_impl_sp) { return 0u; }
     std::scoped_lock lock {m_impl_sp->m_sinks_mutex};
     return m_impl_sp->m_file_sinks.size();
 }
@@ -510,17 +511,16 @@ void Logger::setWakeTarget(AnyWakeableRef wake_target) noexcept
     m_impl_sp->m_wake_target = wake_target;
 }
 
-StepReport Logger::driveOne() noexcept { return m_impl_sp ? m_impl_sp->driveBatch(1) : StepReport::make_from_stopped(); }
-StepReport Logger::driveBatch(std::size_t max_count) noexcept { return m_impl_sp ? m_impl_sp->driveBatch(max_count) : StepReport::make_from_stopped(); }
-StepReport Logger::drainAll() noexcept { return m_impl_sp ? m_impl_sp->drainAll() : StepReport::make_from_stopped(); }
+std::size_t Logger::dispatchQueued(std::size_t max_count) noexcept { return m_impl_sp ? m_impl_sp->dispatchQueued(max_count) : 0u; }
+std::size_t Logger::drainQueued() noexcept { return m_impl_sp ? m_impl_sp->drainQueued() : 0u; }
 
 void Logger::requestStop() noexcept
 {
     if (not m_impl_sp) { return; }
-    m_impl_sp->m_stop_requested.store(true, std::memory_order_release);
     AnyWakeableRef wake_target {};
     {
         std::scoped_lock lock {m_impl_sp->m_queue_mutex};
+        m_impl_sp->m_stop_requested.store(true, std::memory_order_release);
         wake_target = m_impl_sp->m_wake_target;
     }
     wake_target.wake();
@@ -531,15 +531,12 @@ bool Logger::isStopRequested() const noexcept { return not m_impl_sp or m_impl_s
 bool Logger::isStopped() const noexcept
 {
     if (not m_impl_sp) { return true; }
-    if (m_impl_sp->m_stopped.load(std::memory_order_acquire)) { return true; }
-    return m_impl_sp->m_stop_requested.load(std::memory_order_acquire) and this->isIdle();
+    return m_impl_sp->m_stop_requested.load(std::memory_order_acquire) and m_impl_sp->m_pending_count.load(std::memory_order_acquire) == 0u;
 }
 
-bool Logger::isIdle() const noexcept { return not m_impl_sp or m_impl_sp->m_pending_count.load(std::memory_order_acquire) == 0; }
-bool Logger::hasPending() const noexcept { return not this->isIdle(); }
-bool Logger::canWait() const noexcept { return this->isIdle(); }
-std::size_t Logger::getPendingCount() const noexcept { return m_impl_sp ? m_impl_sp->m_pending_count.load(std::memory_order_acquire) : 0; }
-std::uint64_t Logger::getDroppedCount() const noexcept { return m_impl_sp ? m_impl_sp->m_dropped_count.load(std::memory_order_acquire) : 0; }
+bool Logger::hasPending() const noexcept { return m_impl_sp and m_impl_sp->m_pending_count.load(std::memory_order_acquire) > 0u; }
+std::size_t Logger::getPendingCount() const noexcept { return m_impl_sp ? m_impl_sp->m_pending_count.load(std::memory_order_acquire) : 0u; }
+std::uint64_t Logger::getDroppedCount() const noexcept { return m_impl_sp ? m_impl_sp->m_dropped_count.load(std::memory_order_acquire) : 0u; }
 
 void Logger::logVFormat(Level level, std::source_location location, std::string_view format_str, std::format_args args, TextStyle style, std::span<const Rgb> custom_palette)
 {
@@ -553,7 +550,7 @@ void Logger::logVFormat(Level level, std::source_location location, std::string_
         m_impl_sp->submit(m_impl_sp->makeRecord(level, writer.view(), location, style, custom_palette));
     };
     if (max_bytes <= k_stack_format_cap) {
-        std::array<char, k_stack_format_cap> stack_buf;
+        std::array<char, k_stack_format_cap> stack_buf {};
         emit_into(std::span<char> {stack_buf.data(), max_bytes});
     } else {
         std::scoped_lock lock {m_impl_sp->m_format_mutex};
@@ -565,6 +562,35 @@ void Logger::logRaw(Level level, std::source_location location, std::string_view
 {
     if (not this->shouldLog(level)) { return; }
     m_impl_sp->submit(m_impl_sp->makeRecord(level, message, location, style, custom_palette));
+}
+
+namespace details {
+
+struct LoggerAccess
+{
+    [[nodiscard]] static std::expected<Logger, std::error_code> create(const LogOptions & options) noexcept
+    {
+        auto impl_result = Logger::Impl::create(options);
+        if (not impl_result) { return std::unexpected(impl_result.error()); }
+        return Logger {std::move(*impl_result)};
+    }
+
+    [[nodiscard]] static StorageRequirements storage_requirements(const LogOptions & options) noexcept
+    {
+        return Logger::Impl::storage_requirements(options);
+    }
+};
+
+} // namespace details
+
+std::expected<Logger, std::error_code> make_logger(const LogOptions & options) noexcept
+{
+    return details::LoggerAccess::create(options);
+}
+
+StorageRequirements get_storage_requirements(const LogOptions & options) noexcept
+{
+    return details::LoggerAccess::storage_requirements(options);
 }
 
 namespace {
@@ -587,9 +613,9 @@ FileSinkOptions resolve_file_options(const LogOptions & options, const FileSinkO
 
 std::size_t compute_effective_batch_capacity(const LogOptions & options) noexcept
 {
-    if (options.getDispatchMode() != DispatchMode::eQueued) { return 0; }
-    const std::size_t queue_cap = std::max<std::size_t>(1, options.getQueueCapacity());
-    const std::size_t requested = options.getBatchCapacity() == 0 ? config::k_default_batch_capacity : options.getBatchCapacity();
+    if (options.getDispatchMode() != DispatchMode::eQueued) { return 0u; }
+    const std::size_t queue_cap = std::max<std::size_t>(1u, options.getQueueCapacity());
+    const std::size_t requested = options.getBatchCapacity() == 0u ? config::k_default_batch_capacity : options.getBatchCapacity();
     return std::min(requested, queue_cap);
 }
 

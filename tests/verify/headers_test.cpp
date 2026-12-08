@@ -88,9 +88,14 @@ TEST(PublicApi, Version)
 
 TEST(Error, CustomErrorCategoryAndCodes)
 {
+    const auto ok_ec = llog::make_error_code(llog::errc::ok);
+    EXPECT_FALSE(static_cast<bool>(ok_ec));
+    EXPECT_EQ(ok_ec.message(), "success");
+
     const auto ec = llog::make_error_code(llog::errc::invalid_queue_capacity);
     EXPECT_TRUE(static_cast<bool>(ec));
     EXPECT_EQ(ec, llog::errc::invalid_queue_capacity);
+    EXPECT_EQ(&ec.category(), &llog::log_category());
     EXPECT_STREQ(ec.category().name(), "lcf.log");
     EXPECT_FALSE(ec.message().empty());
 
@@ -172,6 +177,12 @@ TEST(Structs, AccessorsAggregatesStructuredBindingsAndConstexprTables)
     EXPECT_EQ(rec.getThreadId(), tid);
     EXPECT_EQ(rec.getStyle(), style);
     EXPECT_TRUE(rec.getCustomPalette().empty() and pal.empty());
+
+    EXPECT_EQ(llog::SectionOptions::message().getColor(), std::nullopt);
+    EXPECT_EQ(llog::SectionOptions::message().setColor(color).getColor(), color);
+
+    const llog::Logger empty_logger {};
+    EXPECT_FALSE(static_cast<bool>(empty_logger));
 }
 
 TEST(Color, ApplyGradientPreservesUtf8Codepoints)
@@ -322,9 +333,10 @@ TEST(CompileLevel, CompiledOutLevelsAreNoOps)
         .disableConsole()
         .addSink(sink_sp);
 
-    auto created = llog::Logger::create(std::move(options));
+    auto created = llog::make_logger(options);
     ASSERT_TRUE(created.has_value());
     auto logger = std::move(*created);
+    EXPECT_TRUE(static_cast<bool>(logger));
 
     logger.trace("trace {}", 1);
     logger.debug("debug {}", 2);
@@ -355,7 +367,7 @@ TEST(Memory, FixedPmrResourceZeroAllocationsOnSteadyStateAndOomHandling)
             .setQueueCapacity(16)
             .setMemoryResource(tiny_pool)
             .disableConsole();
-        auto res = llog::Logger::create(std::move(tiny_opts));
+        auto res = llog::make_logger(tiny_opts);
         ASSERT_FALSE(res.has_value());
         EXPECT_EQ(res.error(), llog::errc::out_of_memory);
     }
@@ -374,7 +386,7 @@ TEST(Memory, FixedPmrResourceZeroAllocationsOnSteadyStateAndOomHandling)
             .setTruncate(true)
             .setFlushOnWrite(false));
 
-    const llog::StorageRequirements req = options.getStorageRequirements();
+    const llog::StorageRequirements req = llog::get_storage_requirements(options);
     ASSERT_GT(req.getSizeInBytes(), 0u);
 
     std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
@@ -384,7 +396,7 @@ TEST(Memory, FixedPmrResourceZeroAllocationsOnSteadyStateAndOomHandling)
     options.setMemoryResource(counting_res);
 
     {
-        auto created = llog::Logger::create(std::move(options));
+        auto created = llog::make_logger(options);
         ASSERT_TRUE(created.has_value()) << created.error().message();
         auto logger = std::move(*created);
         EXPECT_GT(counting_res.getAllocCount(), 0u);
@@ -396,14 +408,11 @@ TEST(Memory, FixedPmrResourceZeroAllocationsOnSteadyStateAndOomHandling)
         const std::string long_msg(300, 'A');
         logger.warn("overflow: {}", long_msg);
 
-        const auto report1 = logger.driveBatch(8);
-        EXPECT_TRUE(report1.isSucceeded());
-        EXPECT_EQ(report1.getCount(), 8u);
+        EXPECT_EQ(logger.dispatchQueued(8), 8u);
 
         logger.requestStop();
-        const auto drained = logger.drainAll();
-        EXPECT_TRUE(drained.isStopped());
-        EXPECT_EQ(drained.getCount(), 13u);
+        EXPECT_EQ(logger.drainQueued(), 13u);
+        EXPECT_TRUE(logger.isStopped());
 
         EXPECT_EQ(counting_res.getAllocCount(), 0u);
         EXPECT_EQ(counting_res.getAllocBytes(), 0u);
@@ -449,7 +458,7 @@ TEST(Logger, NttpStylesLevelFilteringAndSourceLocation)
         .disableConsole()
         .addSink(sink_sp);
 
-    auto created = llog::Logger::create(std::move(options));
+    auto created = llog::make_logger(options);
     ASSERT_TRUE(created.has_value());
     auto logger = std::move(*created);
 
@@ -502,7 +511,7 @@ TEST(Logger, NttpStylesLevelFilteringAndSourceLocation)
     EXPECT_NE(ansi_line.find("\x1b[38;2;62;180;152mmint text\x1b[0m"), std::string::npos);
 }
 
-TEST(Logger, QueuedDispatchWakeableDriveOneAndOverflow)
+TEST(Logger, QueuedDispatchWakeableDrainAndOverflow)
 {
     struct CountingWakeable
     {
@@ -512,6 +521,13 @@ TEST(Logger, QueuedDispatchWakeableDriveOneAndOverflow)
     };
 
     CountingWakeable wakeable;
+    llog::AnyWakeableRef wake_ref = wakeable;
+    EXPECT_TRUE(static_cast<bool>(wake_ref));
+    EXPECT_EQ(wake_ref, llog::AnyWakeableRef {wakeable});
+    EXPECT_FALSE(static_cast<bool>(llog::AnyWakeableRef {nullptr}));
+    wake_ref.reset();
+    EXPECT_FALSE(static_cast<bool>(wake_ref));
+
     std::vector<std::string> delivered;
     auto sink_sp = llog::make_callback_sink([&](const llog::Record & rec) {
         delivered.emplace_back(rec.m_message);
@@ -527,39 +543,34 @@ TEST(Logger, QueuedDispatchWakeableDriveOneAndOverflow)
         .disableConsole()
         .addSink(sink_sp);
 
-    auto created = llog::Logger::create(std::move(options));
+    auto created = llog::make_logger(options);
     ASSERT_TRUE(created.has_value());
     auto logger = std::move(*created);
 
-    EXPECT_TRUE(logger.isIdle());
-    EXPECT_TRUE(logger.canWait());
-    EXPECT_TRUE(logger.driveOne().isIdle());
+    EXPECT_FALSE(logger.hasPending());
+    EXPECT_EQ(logger.dispatchQueued(1u), 0u);
 
     logger.info("msg-1");
     logger.info<llog::rainbow>("msg-2");
     logger.info<llog::presets::k_violet_cyan>("msg-3");
 
     EXPECT_TRUE(delivered.empty());
-    EXPECT_FALSE(logger.isIdle());
-    EXPECT_FALSE(logger.canWait());
+    EXPECT_TRUE(logger.hasPending());
     EXPECT_EQ(logger.getPendingCount(), 2u);
     EXPECT_EQ(logger.getDroppedCount(), 1u);
     EXPECT_EQ(wakeable.m_wakes.load(), 3);
 
-    const auto step1 = logger.driveOne();
-    EXPECT_TRUE(step1.isSucceeded());
-    EXPECT_EQ(step1.getCount(), 1u);
+    EXPECT_EQ(logger.dispatchQueued(1u), 1u);
     ASSERT_EQ(delivered.size(), 1u);
     EXPECT_EQ(delivered[0], "msg-2");
 
+    logger.setWakeTarget(nullptr);
     logger.requestStop();
-    EXPECT_EQ(wakeable.m_wakes.load(), 4);
+    EXPECT_EQ(wakeable.m_wakes.load(), 3);
     EXPECT_FALSE(logger.isStopped());
 
-    const auto drained = logger.drainAll();
-    EXPECT_TRUE(drained.isStopped());
-    EXPECT_EQ(drained.getCount(), 1u);
-    EXPECT_TRUE(logger.isIdle());
+    EXPECT_EQ(logger.drainQueued(), 1u);
+    EXPECT_FALSE(logger.hasPending());
     EXPECT_TRUE(logger.isStopped());
     ASSERT_EQ(delivered.size(), 2u);
     EXPECT_EQ(delivered[1], "msg-3");
@@ -596,7 +607,7 @@ TEST(Module, ConfigureAppliesGloballyAndRejectsInvalidOptions)
 
 TEST(Sink, FileSinkWritesPlainTextWithoutAnsiAndHonorsCustomFormat)
 {
-    auto empty_res = llog::try_make_file_sink(llog::FileSinkOptions {});
+    auto empty_res = llog::make_file_sink(llog::FileSinkOptions {});
     ASSERT_FALSE(empty_res.has_value());
     EXPECT_EQ(empty_res.error(), llog::errc::empty_file_path);
 
@@ -620,14 +631,14 @@ TEST(Sink, FileSinkWritesPlainTextWithoutAnsiAndHonorsCustomFormat)
             .setTruncate(true)
             .setFlushOnWrite(true));
 
-    auto created = llog::Logger::create(std::move(options));
+    auto created = llog::make_logger(options);
     ASSERT_TRUE(created.has_value()) << created.error().message();
     auto logger = std::move(*created);
     ASSERT_EQ(logger.getFileSinkCount(), 1u);
     auto file_sink = logger.getFileSink(0);
     ASSERT_TRUE(static_cast<bool>(file_sink));
     EXPECT_EQ(file_sink.getPath(), tmp_path.string());
-    EXPECT_TRUE(file_sink.flushesOnWrite());
+    EXPECT_TRUE(file_sink.isFlushingOnWrite());
 
     logger.info<llog::rainbow>("彩虹日志 \"quoted\" {}", 123);
     logger.error("plain error {}", "boom");
@@ -655,7 +666,13 @@ TEST(Sink, ConsoleSinkThemeFormatAndColorMode)
     auto custom = llog::presets::make_neon_prism_theme();
     custom.setRainbowQuotedStrings(true);
     console.setTheme(custom);
+    EXPECT_TRUE(console.getTheme().isUsingDefaultTextColor());
     EXPECT_TRUE(console.getTheme().hasRainbowQuotedStrings());
+
+    llog::ConsoleSinkOptions console_opts {};
+    EXPECT_FALSE(console_opts.isSectionEnabled(llog::SectionKind::eSourceLocation));
+    console_opts.setSectionEnabled(llog::SectionKind::eSourceLocation, true);
+    EXPECT_TRUE(console_opts.isSectionEnabled(llog::SectionKind::eSourceLocation));
 
     auto fmt = llog::FormatOptions::make_default();
     fmt.setSectionFormat(llog::SectionKind::eSourceLocation, "@{}:{}");
@@ -700,7 +717,7 @@ TEST(Sink, CustomNonInheritedSinkViaAnySink)
         .addSink(PlainSink {&plain_msgs, &flushes})
         .addSink(std::make_shared<FilteringSink>(FilteringSink {&filtered_msgs}));
 
-    auto created = llog::Logger::create(std::move(options));
+    auto created = llog::make_logger(options);
     ASSERT_TRUE(created.has_value());
     auto logger = std::move(*created);
 
@@ -726,7 +743,9 @@ TEST(Sink, FileSinkAutoFlushLevelAndLoggerCascade)
     const llog::FileSinkOptions default_file_options {tmp_path.string()};
     EXPECT_EQ(default_file_options.getFlushLevel(), llog::config::k_default_file_flush_level);
     EXPECT_EQ(default_file_options.getFlushLevel(), llog::Level::eError);
-    EXPECT_FALSE(default_file_options.flushesOnWrite());
+    EXPECT_FALSE(default_file_options.isFlushingOnWrite());
+    EXPECT_FALSE(default_file_options.isTruncating());
+    EXPECT_TRUE(default_file_options.isSectionEnabled(llog::SectionKind::eSourceLocation));
 
     {
         llog::LogOptions log_options;
@@ -735,7 +754,7 @@ TEST(Sink, FileSinkAutoFlushLevelAndLoggerCascade)
             .disableConsole()
             .addFile(llog::FileSinkOptions {tmp_path.string()}.setTruncate(true));
 
-        auto expected_logger = llog::Logger::create(std::move(log_options));
+        auto expected_logger = llog::make_logger(log_options);
         ASSERT_TRUE(expected_logger.has_value()) << expected_logger.error().message();
         auto logger = std::move(*expected_logger);
         ASSERT_EQ(logger.getFileSinkCount(), 1u);
@@ -773,7 +792,7 @@ TEST(Sink, FileSinkAutoFlushLevelAndLoggerCascade)
             .addFile(llog::FileSinkOptions {tmp_path.string()}.setTruncate(true))
             .addSink(CountingFlushSink {&custom_flushes});
 
-        auto expected_logger = llog::Logger::create(std::move(cascade_options));
+        auto expected_logger = llog::make_logger(cascade_options);
         ASSERT_TRUE(expected_logger.has_value()) << expected_logger.error().message();
         auto logger = std::move(*expected_logger);
         EXPECT_EQ(logger.getFlushLevel(), llog::Level::eWarn);

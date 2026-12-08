@@ -4,33 +4,38 @@
 #include <log/declarations/concepts.h>
 
 #include <concepts>
+#include <cstddef>
 #include <memory>
 #include <type_traits>
 
 LCF_LOG_EXPORT
 namespace lcf::log {
 
-// Borrowed wake target must outlive queued logging until shutdown() or requestStop() + drainAll().
+// Non-owning type-erased wake target; must outlive queued logging until shutdown() or requestStop() + drainAll().
 class AnyWakeableRef
 {
 public:
     ~AnyWakeableRef() noexcept = default;
-    AnyWakeableRef() noexcept = default;
-    template <wakeable_c Wakeable>
-    requires (not std::same_as<std::remove_cv_t<Wakeable>, AnyWakeableRef>) and (not std::is_const_v<Wakeable>)
-    explicit AnyWakeableRef(Wakeable & wakeable) noexcept :
-        m_wakeable_p(std::addressof(wakeable)),
-        m_wake_f([](void * wakeable_p) noexcept { static_cast<Wakeable *>(wakeable_p)->wake(); }) {}
-    AnyWakeableRef(const AnyWakeableRef &) noexcept = default;
-    AnyWakeableRef(AnyWakeableRef &&) noexcept = default;
-    AnyWakeableRef & operator=(const AnyWakeableRef &) noexcept = default;
-    AnyWakeableRef & operator=(AnyWakeableRef &&) noexcept = default;
+    constexpr AnyWakeableRef() noexcept = default;
+    constexpr AnyWakeableRef(std::nullptr_t) noexcept {}
+    constexpr AnyWakeableRef(const AnyWakeableRef &) noexcept = default;
+    constexpr AnyWakeableRef(AnyWakeableRef &&) noexcept = default;
+    constexpr AnyWakeableRef & operator=(const AnyWakeableRef &) noexcept = default;
+    constexpr AnyWakeableRef & operator=(AnyWakeableRef &&) noexcept = default;
+    template <wakeable_c Target>
+    requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
+    AnyWakeableRef(Target & target) noexcept :
+        m_object_p(std::addressof(target)),
+        m_wake_fn([](void * object_p) noexcept { static_cast<Target *>(object_p)->wake(); }) {}
 public:
-    explicit operator bool() const noexcept { return m_wake_f != nullptr; }
-    void wake() const noexcept { if (m_wake_f) { m_wake_f(m_wakeable_p); } }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return m_object_p != nullptr and m_wake_fn != nullptr; }
+    [[nodiscard]] constexpr bool operator==(const AnyWakeableRef &) const noexcept = default;
+    void wake() const noexcept { if (*this) { m_wake_fn(m_object_p); } }
+    constexpr void reset() noexcept { m_object_p = nullptr; m_wake_fn = nullptr; }
 private:
-    void * m_wakeable_p = nullptr;
-    void (*m_wake_f)(void *) noexcept = nullptr;
+    using wake_fn_t = void(*)(void *) noexcept;
+    void * m_object_p = nullptr;
+    wake_fn_t m_wake_fn = nullptr;
 };
 
 } // namespace lcf::log

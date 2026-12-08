@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -10,12 +11,21 @@
 
 namespace lcf::log::details {
 
+inline constexpr std::uint8_t k_utf8_cont_mask = 0xC0u;
+inline constexpr std::uint8_t k_utf8_cont_prefix = 0x80u;
+inline constexpr std::size_t k_utf8_max_sequence_bytes = 4u;
+
+[[nodiscard]] constexpr bool is_utf8_continuation(std::uint8_t byte) noexcept
+{
+    return (byte & k_utf8_cont_mask) == k_utf8_cont_prefix;
+}
+
 // UTF-8 leading-ones bit-hack: countl_one(b0) directly gives sequence length (2..4) for multi-byte lead bytes,
 // and (0x7Fu >> len) yields the lead byte's payload mask (0x1F, 0x0F, 0x07). ASCII and invalid/continuation bytes return 1.
-constexpr std::size_t utf8_lead_length(std::uint8_t b0) noexcept
+[[nodiscard]] constexpr std::size_t utf8_lead_length(std::uint8_t b0) noexcept
 {
     const int ones = std::countl_one(b0);
-    return (ones >= 2 and ones <= 4) ? static_cast<std::size_t>(ones) : 1u;
+    return (ones >= 2 and ones <= static_cast<int>(k_utf8_max_sequence_bytes)) ? static_cast<std::size_t>(ones) : 1u;
 }
 
 class BoundedWriter
@@ -44,7 +54,7 @@ public:
             m_size += sv.size();
             return;
         }
-        if (avail > 0) {
+        if (avail > 0u) {
             std::memcpy(m_data_p + m_size, sv.data(), avail);
             m_size += avail;
         }
@@ -52,41 +62,44 @@ public:
     }
     void appendRepeat(char ch, std::size_t count) noexcept
     {
-        for (std::size_t i = 0; i < count; ++i) { this->push_back(ch); }
+        for (std::size_t i = 0u; i < count; ++i) { this->push_back(ch); }
     }
     void appendUint(std::uint64_t value, std::size_t min_width = 0, char pad = '0') noexcept
     {
-        char digits[24];
-        std::size_t n = 0;
+        constexpr std::size_t k_max_uint64_digits = 24u;
+        constexpr std::uint64_t k_decimal_base = 10u;
+        std::array<char, k_max_uint64_digits> digits {};
+        std::size_t n = 0u;
         do {
-            digits[n++] = static_cast<char>('0' + (value % 10u));
-            value /= 10u;
-        } while (value != 0 and n < sizeof(digits));
+            digits[n++] = static_cast<char>('0' + (value % k_decimal_base));
+            value /= k_decimal_base;
+        } while (value != 0u and n < digits.size());
         if (n < min_width) { this->appendRepeat(pad, min_width - n); }
-        while (n > 0) { this->push_back(digits[--n]); }
+        while (n > 0u) { this->push_back(digits[--n]); }
     }
     // Walk back past any incomplete trailing UTF-8 sequence after truncation.
     void trimToUtf8Boundary() noexcept
     {
-        if (not m_truncated or m_size == 0) { return; }
+        if (not m_truncated or m_size == 0u) { return; }
         std::size_t pos = m_size;
-        std::size_t cont = 0;
-        while (pos > 0 and cont < 4) {
-            const auto byte = static_cast<std::uint8_t>(m_data_p[pos - 1]);
-            if ((byte & 0xC0u) == 0x80u) {
+        std::size_t cont = 0u;
+        while (pos > 0u and cont < k_utf8_max_sequence_bytes) {
+            const auto byte = static_cast<std::uint8_t>(m_data_p[pos - 1u]);
+            if (is_utf8_continuation(byte)) {
                 --pos;
                 ++cont;
                 continue;
             }
-            if (cont + 1 < utf8_lead_length(byte)) { m_size = pos - 1; }
+            if (cont + 1u < utf8_lead_length(byte)) { m_size = pos - 1u; }
             return;
         }
-        if (cont > 0 and pos == 0) { m_size = 0; }
+        if (cont > 0u and pos == 0u) { m_size = 0u; }
     }
 public:
-    std::string_view view() const noexcept { return {m_data_p, m_size}; }
-    std::size_t size() const noexcept { return m_size; }
-    bool isTruncated() const noexcept { return m_truncated; }
+    [[nodiscard]] std::string_view view() const noexcept { return {m_data_p, m_size}; }
+    [[nodiscard]] std::size_t size() const noexcept { return m_size; }
+    [[nodiscard]] bool isEmpty() const noexcept { return m_size == 0u; }
+    [[nodiscard]] bool isTruncated() const noexcept { return m_truncated; }
 private:
     char * m_data_p = nullptr;
     std::size_t m_capacity = 0;

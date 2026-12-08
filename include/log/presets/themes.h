@@ -7,7 +7,7 @@
 LCF_LOG_EXPORT
 namespace lcf::log::presets {
 
-inline Theme make_neon_prism_theme()
+[[nodiscard]] inline Theme make_neon_prism_theme()
 {
     Theme theme;
     theme.setMutedColor(rgb(0x6E7685))

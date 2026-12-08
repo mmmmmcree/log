@@ -7,7 +7,7 @@
 #include <log/Theme.h>
 #include <log/config/defaults.h>
 #include <log/config/macros.h>
-#include <log/core/error.h>
+#include <log/error.h>
 #include <log/declarations/concepts.h>
 #include <log/declarations/enums.h>
 #include <log/declarations/structs.h>
@@ -27,27 +27,24 @@
 LCF_LOG_EXPORT
 namespace lcf::log {
 
-LCF_LOG_API int version() noexcept;
-LCF_LOG_API std::error_code configure(LogOptions options) noexcept;
+[[nodiscard]] LCF_LOG_API int version() noexcept;
+[[nodiscard]] LCF_LOG_API std::error_code configure(const LogOptions & options = {}) noexcept;
 LCF_LOG_API void shutdown() noexcept;
-LCF_LOG_API bool is_configured() noexcept;
-LCF_LOG_API Logger & default_logger();
-LCF_LOG_API ConsoleSink default_console_sink();
-LCF_LOG_API FileSink default_file_sink(std::size_t index = 0);
+[[nodiscard]] LCF_LOG_API bool is_configured() noexcept;
+[[nodiscard]] LCF_LOG_API Logger & default_logger();
+[[nodiscard]] LCF_LOG_API ConsoleSink default_console_sink();
+[[nodiscard]] LCF_LOG_API FileSink default_file_sink(std::size_t index = 0);
 LCF_LOG_API void set_level(Level level) noexcept;
 LCF_LOG_API void set_flush_level(Level level) noexcept;
 LCF_LOG_API void flush() noexcept;
-LCF_LOG_API StepReport drive_one() noexcept;
-LCF_LOG_API StepReport drive_batch(std::size_t max_count) noexcept;
-LCF_LOG_API StepReport drain_all() noexcept;
+LCF_LOG_API std::size_t dispatch_queued(std::size_t max_count) noexcept;
+LCF_LOG_API std::size_t drain_queued() noexcept;
 LCF_LOG_API void request_stop() noexcept;
-LCF_LOG_API bool is_stop_requested() noexcept;
-LCF_LOG_API bool is_stopped() noexcept;
-LCF_LOG_API bool is_idle() noexcept;
-LCF_LOG_API bool has_pending() noexcept;
-LCF_LOG_API bool can_wait() noexcept;
-LCF_LOG_API std::size_t get_pending_count() noexcept;
-LCF_LOG_API std::uint64_t get_dropped_count() noexcept;
+[[nodiscard]] LCF_LOG_API bool is_stop_requested() noexcept;
+[[nodiscard]] LCF_LOG_API bool is_stopped() noexcept;
+[[nodiscard]] LCF_LOG_API bool has_pending() noexcept;
+[[nodiscard]] LCF_LOG_API std::size_t get_pending_count() noexcept;
+[[nodiscard]] LCF_LOG_API std::uint64_t get_dropped_count() noexcept;
 
 template <ColorStyle Style = default_style, typename... Args>
 void log(Level level, std::type_identity_t<FormatLocation<Args...>> fl, Args &&... args)

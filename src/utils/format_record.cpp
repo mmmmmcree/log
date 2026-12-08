@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,8 +18,8 @@ namespace {
 
 struct ThemeView
 {
-    std::span<const Rgb> levelPalette(Level level) const noexcept { return m_level_f(m_owner_p, level); }
-    std::span<const Rgb> sectionPalette(SectionKind kind) const noexcept { return m_section_f(m_owner_p, kind); }
+    [[nodiscard]] std::span<const Rgb> levelPalette(Level level) const noexcept { return m_level_f(m_owner_p, level); }
+    [[nodiscard]] std::span<const Rgb> sectionPalette(SectionKind kind) const noexcept { return m_section_f(m_owner_p, kind); }
 
     Rgb m_muted;
     Rgb m_text;
@@ -43,18 +44,18 @@ struct SectionFields
 
 struct SectionSpanView
 {
-    SectionFields at(std::size_t index, Level level) const noexcept { return m_at_f(m_data_p, index, level); }
+    [[nodiscard]] SectionFields at(std::size_t index, Level level) const noexcept { return m_at_f(m_data_p, index, level); }
 
     const void * m_data_p = nullptr;
     std::size_t m_count = 0;
     SectionFields (*m_at_f)(const void *, std::size_t, Level) noexcept = nullptr;
 };
 
-ThemeView make_theme_view(const Theme & theme) noexcept;
-ThemeView make_theme_view(const details::PmrTheme & theme) noexcept;
-SectionSpanView make_section_view(std::span<const SectionOptions> sections) noexcept;
-SectionSpanView make_section_view(std::span<const details::PmrSectionOptions> sections) noexcept;
-std::string_view render_record_into(const Record & record, std::string_view separator, SectionSpanView sections, const ThemeView * theme_p, std::span<char> line_buf, std::span<char> section_buf) noexcept;
+[[nodiscard]] ThemeView make_theme_view(const Theme & theme) noexcept;
+[[nodiscard]] ThemeView make_theme_view(const details::PmrTheme & theme) noexcept;
+[[nodiscard]] SectionSpanView make_section_view(std::span<const SectionOptions> sections) noexcept;
+[[nodiscard]] SectionSpanView make_section_view(std::span<const details::PmrSectionOptions> sections) noexcept;
+[[nodiscard]] std::string_view render_record_into(const Record & record, std::string_view separator, SectionSpanView sections, const ThemeView * theme_p, std::span<char> line_buf, std::span<char> section_buf) noexcept;
 
 } // namespace
 
@@ -96,7 +97,7 @@ std::string format_record_ansi(const Record & record, const FormatOptions & opti
 
 namespace {
 
-constexpr std::string_view basename_of(const char * path) noexcept
+[[nodiscard]] constexpr std::string_view basename_of(const char * path) noexcept
 {
     if (not path or *path == '\0') { return {}; }
     const std::string_view sv {path};
@@ -105,12 +106,12 @@ constexpr std::string_view basename_of(const char * path) noexcept
 }
 
 // Bit-pack 0..2-byte token into (len << 16) | c0 | (c1 << 8); length prevents "" vs "\0" collisions.
-constexpr std::uint32_t pack_time_token(std::string_view token) noexcept
+[[nodiscard]] constexpr std::uint32_t pack_time_token(std::string_view token) noexcept
 {
-    if (token.size() > 2) { return 0xFFFFFFFFu; }
-    std::uint32_t key = static_cast<std::uint32_t>(token.size()) << 16;
-    for (std::size_t i = 0; i < token.size(); ++i) {
-        key |= static_cast<std::uint32_t>(static_cast<unsigned char>(token[i])) << (i * 8);
+    if (token.size() > 2u) { return 0xFFFFFFFFu; }
+    std::uint32_t key = static_cast<std::uint32_t>(token.size()) << 16u;
+    for (const auto [index, ch] : std::views::enumerate(token)) {
+        key |= static_cast<std::uint32_t>(static_cast<unsigned char>(ch)) << (static_cast<unsigned>(index) * 8u);
     }
     return key;
 }
@@ -409,7 +410,7 @@ ThemeView make_theme_view(const Theme & theme) noexcept
     return ThemeView {
         .m_muted = theme.getMutedColor(),
         .m_text = theme.getTextColor(),
-        .m_use_default_text_color = theme.usesDefaultTextColor(),
+        .m_use_default_text_color = theme.isUsingDefaultTextColor(),
         .m_rainbow_quoted_strings = theme.hasRainbowQuotedStrings(),
         .m_rainbow_palette = theme.getRainbowPalette(),
         .m_accent_palette = theme.getAccentPalette(),

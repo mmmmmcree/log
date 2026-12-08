@@ -30,10 +30,10 @@ struct LocalDateTime
     int m_millisecond = 0;
 };
 
-ConsoleCapabilities probe_console(ConsoleStream stream) noexcept;
+[[nodiscard]] ConsoleCapabilities probe_console(ConsoleStream stream) noexcept;
 void write_console(ConsoleStream stream, std::string_view utf8_text, bool enable_vt) noexcept;
 void flush_console(ConsoleStream stream) noexcept;
-std::uint64_t current_thread_id() noexcept;
-LocalDateTime to_local_time(std::chrono::system_clock::time_point tp) noexcept;
+[[nodiscard]] std::uint64_t current_thread_id() noexcept;
+[[nodiscard]] LocalDateTime to_local_time(std::chrono::system_clock::time_point tp) noexcept;
 
 } // namespace lcf::log::platform

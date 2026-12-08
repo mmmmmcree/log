@@ -1,44 +1,146 @@
 module;
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <chrono>
-#include <concepts>
-#include <cstddef>
-#include <cstdint>
-#include <expected>
-#include <format>
-#include <functional>
-#include <initializer_list>
-#include <memory>
-#include <memory_resource>
-#include <optional>
-#include <source_location>
-#include <span>
-#include <string>
-#include <string_view>
-#include <system_error>
-#include <type_traits>
-#include <utility>
-#include <vector>
+#include <log/log.h>
 
 export module lcf.log;
 
-#undef LCF_LOG_EXPORT
-#define LCF_LOG_EXPORT export
+export namespace lcf::log {
 
-#if defined(__clang__)
-#pragma clang diagnostic push
-#if __has_warning("-Winclude-angled-in-module-purview")
-#pragma clang diagnostic ignored "-Winclude-angled-in-module-purview"
-#endif
-#endif
+namespace config {
+using lcf::log::config::k_default_logger_name;
+using lcf::log::config::k_default_separator;
+using lcf::log::config::k_default_level;
+using lcf::log::config::k_default_sink_level;
+using lcf::log::config::k_default_file_flush_level;
+using lcf::log::config::k_default_dispatch_mode;
+using lcf::log::config::k_default_overflow_policy;
+using lcf::log::config::k_default_queue_capacity;
+using lcf::log::config::k_default_batch_capacity;
+using lcf::log::config::k_default_max_message_bytes;
+using lcf::log::config::k_default_max_line_bytes;
+using lcf::log::config::k_max_color_stops;
+} // namespace config
 
-#include <log/log.h>
+inline namespace colors {
+using lcf::log::colors::red;
+using lcf::log::colors::green;
+using lcf::log::colors::blue;
+using lcf::log::colors::cyan;
+using lcf::log::colors::yellow;
+using lcf::log::colors::orange;
+using lcf::log::colors::magenta;
+using lcf::log::colors::purple;
+using lcf::log::colors::pink;
+using lcf::log::colors::mint;
+using lcf::log::colors::coral;
+using lcf::log::colors::amber;
+using lcf::log::colors::violet;
+using lcf::log::colors::white;
+using lcf::log::colors::gray;
+} // namespace colors
 
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#endif
+namespace presets {
+using lcf::log::presets::k_prism_rainbow;
+using lcf::log::presets::k_violet_cyan;
+using lcf::log::presets::k_rose_ice;
+using lcf::log::presets::k_slate_muted;
+using lcf::log::presets::k_cyan_azure;
+using lcf::log::presets::k_amber_coral;
+using lcf::log::presets::k_coral_crimson;
+using lcf::log::presets::k_magenta_crimson;
+using lcf::log::presets::k_coral_mint_cyan;
+using lcf::log::presets::make_neon_prism_theme;
+} // namespace presets
 
-#undef LCF_LOG_EXPORT
+using lcf::log::errc;
+using lcf::log::log_category;
+using lcf::log::make_error_code;
+
+using lcf::log::wakeable_c;
+using lcf::log::sink_c;
+using lcf::log::AnyWakeableRef;
+using lcf::log::AnySink;
+
+using lcf::log::Level;
+using lcf::log::ColorMode;
+using lcf::log::ConsoleTarget;
+using lcf::log::TextStyle;
+using lcf::log::DispatchMode;
+using lcf::log::OverflowPolicy;
+using lcf::log::SectionKind;
+using lcf::log::SectionColorMode;
+using lcf::log::k_loggable_level_count;
+using lcf::log::k_level_count;
+using lcf::log::k_section_kind_count;
+using lcf::log::k_compiled_min_level;
+using lcf::log::default_style;
+using lcf::log::rainbow;
+using lcf::log::accent;
+using lcf::log::is_compiled_level;
+using lcf::log::level_index;
+using lcf::log::section_index;
+using lcf::log::level_name;
+using lcf::log::level_short_name;
+
+using lcf::log::Rgb;
+using lcf::log::rgb;
+using lcf::log::ColorStyle;
+using lcf::log::Palette;
+using lcf::log::StorageRequirements;
+using lcf::log::operator+;
+using lcf::log::Record;
+using lcf::log::FormatLocation;
+using lcf::log::ActiveFormatLocation;
+
+using lcf::log::Theme;
+using lcf::log::SectionOptions;
+using lcf::log::FormatOptions;
+using lcf::log::ConsoleSinkOptions;
+using lcf::log::FileSinkOptions;
+using lcf::log::LogOptions;
+
+using lcf::log::ConsoleSink;
+using lcf::log::FileSink;
+using lcf::log::CallbackSink;
+using lcf::log::make_console_sink;
+using lcf::log::make_file_sink;
+using lcf::log::make_callback_sink;
+
+using lcf::log::Logger;
+using lcf::log::make_logger;
+using lcf::log::get_storage_requirements;
+using lcf::log::LogGuard;
+
+using lcf::log::sample_palette;
+using lcf::log::apply_gradient_ansi;
+using lcf::log::apply_color_ansi;
+using lcf::log::format_record_plain;
+using lcf::log::format_record_ansi;
+
+using lcf::log::version;
+using lcf::log::configure;
+using lcf::log::shutdown;
+using lcf::log::is_configured;
+using lcf::log::default_logger;
+using lcf::log::default_console_sink;
+using lcf::log::default_file_sink;
+using lcf::log::set_level;
+using lcf::log::set_flush_level;
+using lcf::log::flush;
+using lcf::log::dispatch_queued;
+using lcf::log::drain_queued;
+using lcf::log::request_stop;
+using lcf::log::is_stop_requested;
+using lcf::log::is_stopped;
+using lcf::log::has_pending;
+using lcf::log::get_pending_count;
+using lcf::log::get_dropped_count;
+using lcf::log::log;
+using lcf::log::trace;
+using lcf::log::debug;
+using lcf::log::info;
+using lcf::log::warn;
+using lcf::log::error;
+using lcf::log::critical;
+
+} // namespace lcf::log

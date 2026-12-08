@@ -59,8 +59,8 @@ int main()
         .setConsoleOptions(llog::ConsoleSinkOptions {}
             .setTarget(llog::ConsoleTarget::eStdout)
             .setColorMode(llog::ColorMode::eAuto)
-            .setShowSourceLocation(true));
-    if (const auto ec = llog::configure(std::move(sync_options))) {
+            .setSectionEnabled(llog::SectionKind::eSourceLocation, true));
+    if (const auto ec = llog::configure(sync_options)) {
         llog::error("Failed to configure sync log: {}", ec.message());
         return 1;
     }
@@ -104,22 +104,20 @@ int main()
             .setTarget(llog::ConsoleTarget::eStdout)
             .setColorMode(llog::ColorMode::eAuto));
 
-    const llog::StorageRequirements req = queued_options.getStorageRequirements();
+    const llog::StorageRequirements req = llog::get_storage_requirements(queued_options);
     fixed_storage.resize(req.getSizeInBytes() + req.getAlignment());
     fixed_pool.emplace(fixed_storage.data(), fixed_storage.size(), std::pmr::null_memory_resource());
     queued_options.setMemoryResource(*fixed_pool);
-    if (const auto ec = llog::configure(std::move(queued_options))) {
+    if (const auto ec = llog::configure(queued_options)) {
         llog::error("Failed to configure queued log: {}", ec.message());
         return 1;
     }
 
     std::thread io_thread {[&wake_signal]() noexcept {
         while (not llog::is_stopped()) {
-            const llog::StepReport report = llog::drive_batch(16);
-            if (report.isStopped()) { break; }
-            if (llog::can_wait() and not llog::is_stop_requested()) { wake_signal.wait(); }
+            if (llog::dispatch_queued(16) == 0u and not llog::is_stop_requested()) { wake_signal.wait(); }
         }
-        (void)llog::drain_all();
+        llog::drain_queued();
     }};
 
     llog::info<llog::rainbow>(
@@ -137,7 +135,7 @@ int main()
     io_thread.join();
 
     const bool ok = llog::version() == 1
-        and llog::is_idle()
+        and not llog::has_pending()
         and llog::is_stopped()
         and llog::get_dropped_count() == 0;
     return ok ? 0 : 1;

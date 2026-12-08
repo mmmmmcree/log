@@ -13,6 +13,7 @@ namespace lcf::log {
 
 class Theme
 {
+    using Self = Theme;
 public:
     static constexpr Rgb k_default_muted_color = rgb(0x737A86);
     static constexpr Rgb k_default_text_color = rgb(0xABB2BF);
@@ -24,82 +25,82 @@ public:
     Theme & operator=(const Theme &) = default;
     Theme & operator=(Theme &&) noexcept = default;
 public:
-    Theme & setMutedColor(Rgb color) noexcept { m_muted = color; return *this; }
-    Theme & setTextColor(Rgb color) noexcept
+    Self & setMutedColor(Rgb color) noexcept { m_muted = color; return *this; }
+    Self & setTextColor(Rgb color) noexcept
     {
         m_text = color;
         m_use_default_text_color = false;
         return *this;
     }
-    Theme & setUseDefaultTextColor(bool enable) noexcept { m_use_default_text_color = enable; return *this; }
-    Theme & setRainbowQuotedStrings(bool enable) noexcept { m_rainbow_quoted_strings = enable; return *this; }
-    Theme & setLevelPalette(Level level, std::span<const Rgb> stops)
+    Self & setUseDefaultTextColor(bool enable) noexcept { m_use_default_text_color = enable; return *this; }
+    Self & setRainbowQuotedStrings(bool enable) noexcept { m_rainbow_quoted_strings = enable; return *this; }
+    Self & setLevelPalette(Level level, std::span<const Rgb> stops)
     {
         const auto idx = level_index(level);
         if (idx < m_level_palettes.size()) { m_level_palettes[idx].assign(stops.begin(), stops.end()); }
         return *this;
     }
-    Theme & setLevelPalette(Level level, Palette stops)
+    Self & setLevelPalette(Level level, Palette stops)
     {
         const auto idx = level_index(level);
         if (idx < m_level_palettes.size()) { m_level_palettes[idx] = std::move(stops); }
         return *this;
     }
-    Theme & setRainbowPalette(std::span<const Rgb> stops)
+    Self & setRainbowPalette(std::span<const Rgb> stops)
     {
         m_rainbow_palette.assign(stops.begin(), stops.end());
         return *this;
     }
-    Theme & setRainbowPalette(Palette stops) { m_rainbow_palette = std::move(stops); return *this; }
-    Theme & setAccentPalette(std::span<const Rgb> stops)
+    Self & setRainbowPalette(Palette stops) { m_rainbow_palette = std::move(stops); return *this; }
+    Self & setAccentPalette(std::span<const Rgb> stops)
     {
         m_accent_palette.assign(stops.begin(), stops.end());
         return *this;
     }
-    Theme & setAccentPalette(Palette stops) { m_accent_palette = std::move(stops); return *this; }
-    Theme & setSectionColor(SectionKind kind, Rgb color)
+    Self & setAccentPalette(Palette stops) { m_accent_palette = std::move(stops); return *this; }
+    Self & setSectionColor(SectionKind kind, Rgb color)
     {
         const auto idx = section_index(kind);
         if (idx < m_section_palettes.size()) { m_section_palettes[idx] = Palette {color}; }
         return *this;
     }
-    Theme & setSectionPalette(SectionKind kind, std::span<const Rgb> stops)
+    Self & setSectionPalette(SectionKind kind, std::span<const Rgb> stops)
     {
         const auto idx = section_index(kind);
         if (idx < m_section_palettes.size()) { m_section_palettes[idx].assign(stops.begin(), stops.end()); }
         return *this;
     }
-    Theme & setSectionPalette(SectionKind kind, Palette stops)
+    Self & setSectionPalette(SectionKind kind, Palette stops)
     {
         const auto idx = section_index(kind);
         if (idx < m_section_palettes.size()) { m_section_palettes[idx] = std::move(stops); }
         return *this;
     }
-    Theme & clearSectionPalette(SectionKind kind) noexcept
+    Self & clearSectionPalette(SectionKind kind) noexcept
     {
         const auto idx = section_index(kind);
         if (idx < m_section_palettes.size()) { m_section_palettes[idx].clear(); }
         return *this;
     }
 public:
-    Rgb getMutedColor() const noexcept { return m_muted; }
-    Rgb getTextColor() const noexcept { return m_text; }
-    bool usesDefaultTextColor() const noexcept { return m_use_default_text_color; }
-    bool hasRainbowQuotedStrings() const noexcept { return m_rainbow_quoted_strings; }
-    std::span<const Rgb> getLevelPalette(Level level) const noexcept
+    [[nodiscard]] Rgb getMutedColor() const noexcept { return m_muted; }
+    [[nodiscard]] Rgb getTextColor() const noexcept { return m_text; }
+    [[nodiscard]] bool isUsingDefaultTextColor() const noexcept { return m_use_default_text_color; }
+    [[nodiscard]] bool hasRainbowQuotedStrings() const noexcept { return m_rainbow_quoted_strings; }
+    [[nodiscard]] std::span<const Rgb> getLevelPalette(Level level) const noexcept
     {
         const auto idx = level_index(level);
         return idx < m_level_palettes.size() ? std::span<const Rgb> {m_level_palettes[idx]} : std::span<const Rgb> {};
     }
-    std::span<const Rgb> getSectionPalette(SectionKind kind) const noexcept
+    [[nodiscard]] std::span<const Rgb> getSectionPalette(SectionKind kind) const noexcept
     {
         const auto idx = section_index(kind);
         return idx < m_section_palettes.size() ? std::span<const Rgb> {m_section_palettes[idx]} : std::span<const Rgb> {};
     }
-    std::span<const Rgb> getRainbowPalette() const noexcept { return m_rainbow_palette; }
-    std::span<const Rgb> getAccentPalette() const noexcept { return m_accent_palette; }
+    [[nodiscard]] std::span<const Rgb> getRainbowPalette() const noexcept { return m_rainbow_palette; }
+    [[nodiscard]] std::span<const Rgb> getAccentPalette() const noexcept { return m_accent_palette; }
 public:
-    static Theme make_default()
+    [[nodiscard]] static Theme make_default()
     {
         Theme theme;
         theme.setMutedColor(k_default_muted_color)

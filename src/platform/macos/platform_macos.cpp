@@ -8,10 +8,9 @@ namespace lcf::log::platform {
 
 ConsoleCapabilities probe_console(ConsoleStream stream) noexcept
 {
-    std::string_view term {};
     // Keep auto-detection conservative on macOS: Terminal.app advertises xterm-256color
     // without 24-bit TrueColor, while iTerm2/WezTerm/VS Code/Warp/Ghostty are matched in common.
-    return posix_details::probe_console_common(stream, term);
+    return posix_details::probe_console_common(stream).m_caps;
 }
 
 void write_console(ConsoleStream stream, std::string_view utf8_text, bool) noexcept

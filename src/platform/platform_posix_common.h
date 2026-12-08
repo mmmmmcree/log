@@ -14,42 +14,48 @@ namespace lcf::log::platform::posix_details {
 
 namespace stdr = std::ranges;
 
-constexpr int resolve_fd(ConsoleStream stream) noexcept
+struct ConsoleProbeResult
+{
+    ConsoleCapabilities m_caps {};
+    std::string_view m_term {};
+};
+
+[[nodiscard]] constexpr int resolve_fd(ConsoleStream stream) noexcept
 {
     return stream == ConsoleStream::eStderr ? STDERR_FILENO : STDOUT_FILENO;
 }
 
-inline std::string_view get_env_view(const char * name) noexcept
+[[nodiscard]] inline std::string_view get_env_view(const char * name) noexcept
 {
     const char * value_p = std::getenv(name);
     return value_p ? std::string_view {value_p} : std::string_view {};
 }
 
 // ASCII bit-hack: setting bit 5 (0x20) folds 'A'..'Z' into 'a'..'z' using a single unsigned range test.
-constexpr char ascii_lower(char ch) noexcept
+[[nodiscard]] constexpr char ascii_lower(char ch) noexcept
 {
     const auto u = static_cast<unsigned char>(ch);
     return static_cast<char>(u | (static_cast<unsigned char>(u - 'A') <= 25u ? 0x20u : 0u));
 }
 
-constexpr bool contains_ci(std::string_view haystack, std::string_view needle) noexcept
+[[nodiscard]] constexpr bool contains_ci(std::string_view haystack, std::string_view needle) noexcept
 {
     return not needle.empty() and not stdr::search(haystack, needle, {}, ascii_lower, ascii_lower).empty();
 }
 
-inline ConsoleCapabilities probe_console_common(ConsoleStream stream, std::string_view & term_out) noexcept
+[[nodiscard]] inline ConsoleProbeResult probe_console_common(ConsoleStream stream) noexcept
 {
-    ConsoleCapabilities caps {};
-    if (::isatty(resolve_fd(stream)) != 1) { return caps; }
-    caps.m_is_interactive = true;
-    if (not get_env_view("NO_COLOR").empty()) { return caps; }
-    term_out = get_env_view("TERM");
-    if (term_out.empty() or term_out == "dumb") { return caps; }
-    caps.m_supports_ansi = true;
+    ConsoleProbeResult result {};
+    if (::isatty(resolve_fd(stream)) != 1) { return result; }
+    result.m_caps.m_is_interactive = true;
+    if (not get_env_view("NO_COLOR").empty()) { return result; }
+    result.m_term = get_env_view("TERM");
+    if (result.m_term.empty() or result.m_term == "dumb") { return result; }
+    result.m_caps.m_supports_ansi = true;
     const std::string_view colorterm = get_env_view("COLORTERM");
     if (contains_ci(colorterm, "truecolor") or contains_ci(colorterm, "24bit")) {
-        caps.m_supports_truecolor = true;
-        return caps;
+        result.m_caps.m_supports_truecolor = true;
+        return result;
     }
     constexpr std::array<std::string_view, 8> k_truecolor_programs {"iTerm.app", "WezTerm", "vscode", "WarpTerminal", "ghostty", "Hyper", "Tabby", "Rio"};
     constexpr std::array<const char *, 3> k_truecolor_envs {"WT_SESSION", "KITTY_WINDOW_ID", "ALACRITTY_WINDOW_ID"};
@@ -57,9 +63,9 @@ inline ConsoleCapabilities probe_console_common(ConsoleStream stream, std::strin
     const std::string_view term_program = get_env_view("TERM_PROGRAM");
     const bool matched_program = stdr::find(k_truecolor_programs, term_program) != k_truecolor_programs.end();
     const bool matched_env = stdr::any_of(k_truecolor_envs, [](const char * name) noexcept { return not get_env_view(name).empty(); });
-    const bool matched_term = stdr::any_of(k_truecolor_terms, [term_out](std::string_view tag) noexcept { return contains_ci(term_out, tag); });
-    caps.m_supports_truecolor = matched_program or matched_env or matched_term;
-    return caps;
+    const bool matched_term = stdr::any_of(k_truecolor_terms, [term = result.m_term](std::string_view tag) noexcept { return contains_ci(term, tag); });
+    result.m_caps.m_supports_truecolor = matched_program or matched_env or matched_term;
+    return result;
 }
 
 inline void write_console_common(ConsoleStream stream, std::string_view utf8_text) noexcept
@@ -75,7 +81,7 @@ inline void write_console_common(ConsoleStream stream, std::string_view utf8_tex
     }
 }
 
-inline LocalDateTime to_local_time_common(std::chrono::system_clock::time_point tp) noexcept
+[[nodiscard]] inline LocalDateTime to_local_time_common(std::chrono::system_clock::time_point tp) noexcept
 {
     using namespace std::chrono;
     const auto ms_tp = floor<milliseconds>(tp);

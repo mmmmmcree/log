@@ -26,8 +26,6 @@ class ConsoleSink
 {
     friend struct details::SinkAccess;
 public:
-    LCF_LOG_API static ConsoleSink create(ConsoleSinkOptions options = {}, std::pmr::memory_resource * resource_p = nullptr);
-public:
     LCF_LOG_API ~ConsoleSink() noexcept;
     ConsoleSink() noexcept = default;
     ConsoleSink(const ConsoleSink &) noexcept = default;
@@ -35,20 +33,20 @@ public:
     ConsoleSink & operator=(const ConsoleSink &) noexcept = default;
     ConsoleSink & operator=(ConsoleSink &&) noexcept = default;
 public:
-    explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
-    LCF_LOG_API AnySink toAnySink() const noexcept;
+    [[nodiscard]] explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
+    [[nodiscard]] LCF_LOG_API AnySink toAnySink() const noexcept;
     LCF_LOG_API void write(const Record & record);
     LCF_LOG_API void flush();
     LCF_LOG_API void setLevel(Level level) noexcept;
-    LCF_LOG_API Level getLevel() const noexcept;
-    LCF_LOG_API bool shouldLog(Level level) const noexcept;
+    [[nodiscard]] LCF_LOG_API Level getLevel() const noexcept;
+    [[nodiscard]] LCF_LOG_API bool shouldLog(Level level) const noexcept;
     LCF_LOG_API void setTheme(Theme theme);
-    LCF_LOG_API Theme getTheme() const;
+    [[nodiscard]] LCF_LOG_API Theme getTheme() const;
     LCF_LOG_API void setFormat(FormatOptions format);
-    LCF_LOG_API FormatOptions getFormat() const;
+    [[nodiscard]] LCF_LOG_API FormatOptions getFormat() const;
     LCF_LOG_API void setColorMode(ColorMode mode);
-    LCF_LOG_API ColorMode getColorMode() const noexcept;
-    LCF_LOG_API bool isColorEnabled() const noexcept;
+    [[nodiscard]] LCF_LOG_API ColorMode getColorMode() const noexcept;
+    [[nodiscard]] LCF_LOG_API bool isColorEnabled() const noexcept;
 private:
     struct Impl;
     explicit ConsoleSink(std::shared_ptr<Impl> impl_sp) noexcept : m_impl_sp(std::move(impl_sp)) {}
@@ -60,8 +58,6 @@ class FileSink
 {
     friend struct details::SinkAccess;
 public:
-    LCF_LOG_API static std::expected<FileSink, std::error_code> create(FileSinkOptions options, std::pmr::memory_resource * resource_p = nullptr);
-public:
     LCF_LOG_API ~FileSink() noexcept;
     FileSink() noexcept = default;
     FileSink(const FileSink &) noexcept = default;
@@ -69,20 +65,20 @@ public:
     FileSink & operator=(const FileSink &) noexcept = default;
     FileSink & operator=(FileSink &&) noexcept = default;
 public:
-    explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
-    LCF_LOG_API AnySink toAnySink() const noexcept;
+    [[nodiscard]] explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
+    [[nodiscard]] LCF_LOG_API AnySink toAnySink() const noexcept;
     LCF_LOG_API void write(const Record & record);
     LCF_LOG_API void flush();
     LCF_LOG_API void setLevel(Level level) noexcept;
-    LCF_LOG_API Level getLevel() const noexcept;
-    LCF_LOG_API bool shouldLog(Level level) const noexcept;
-    LCF_LOG_API std::string_view getPath() const noexcept;
+    [[nodiscard]] LCF_LOG_API Level getLevel() const noexcept;
+    [[nodiscard]] LCF_LOG_API bool shouldLog(Level level) const noexcept;
+    [[nodiscard]] LCF_LOG_API std::string_view getPath() const noexcept;
     LCF_LOG_API void setFormat(FormatOptions format);
-    LCF_LOG_API FormatOptions getFormat() const;
+    [[nodiscard]] LCF_LOG_API FormatOptions getFormat() const;
     LCF_LOG_API void setFlushLevel(Level level) noexcept;
-    LCF_LOG_API Level getFlushLevel() const noexcept;
+    [[nodiscard]] LCF_LOG_API Level getFlushLevel() const noexcept;
     LCF_LOG_API void setFlushOnWrite(bool flush_on_write) noexcept;
-    LCF_LOG_API bool flushesOnWrite() const noexcept;
+    [[nodiscard]] LCF_LOG_API bool isFlushingOnWrite() const noexcept;
 private:
     struct Impl;
     explicit FileSink(std::shared_ptr<Impl> impl_sp) noexcept : m_impl_sp(std::move(impl_sp)) {}
@@ -92,8 +88,7 @@ private:
 
 class CallbackSink
 {
-public:
-    LCF_LOG_API static CallbackSink create(std::function<void(const Record &)> callback, std::pmr::memory_resource * resource_p = nullptr);
+    friend struct details::SinkAccess;
 public:
     LCF_LOG_API ~CallbackSink() noexcept;
     CallbackSink() noexcept = default;
@@ -102,13 +97,13 @@ public:
     CallbackSink & operator=(const CallbackSink &) noexcept = default;
     CallbackSink & operator=(CallbackSink &&) noexcept = default;
 public:
-    explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
-    LCF_LOG_API AnySink toAnySink() const noexcept;
+    [[nodiscard]] explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
+    [[nodiscard]] LCF_LOG_API AnySink toAnySink() const noexcept;
     LCF_LOG_API void write(const Record & record);
     LCF_LOG_API void flush();
     LCF_LOG_API void setLevel(Level level) noexcept;
-    LCF_LOG_API Level getLevel() const noexcept;
-    LCF_LOG_API bool shouldLog(Level level) const noexcept;
+    [[nodiscard]] LCF_LOG_API Level getLevel() const noexcept;
+    [[nodiscard]] LCF_LOG_API bool shouldLog(Level level) const noexcept;
 private:
     struct Impl;
     explicit CallbackSink(std::shared_ptr<Impl> impl_sp) noexcept : m_impl_sp(std::move(impl_sp)) {}
@@ -120,8 +115,14 @@ static_assert(sink_c<ConsoleSink>);
 static_assert(sink_c<FileSink>);
 static_assert(sink_c<CallbackSink>);
 
-LCF_LOG_API ConsoleSink make_console_sink(ConsoleSinkOptions options = {}, std::pmr::memory_resource * resource_p = nullptr);
-LCF_LOG_API std::expected<FileSink, std::error_code> try_make_file_sink(FileSinkOptions options, std::pmr::memory_resource * resource_p = nullptr);
-LCF_LOG_API CallbackSink make_callback_sink(std::function<void(const Record &)> callback, std::pmr::memory_resource * resource_p = nullptr);
+[[nodiscard]] LCF_LOG_API ConsoleSink make_console_sink(
+    const ConsoleSinkOptions & options = {},
+    std::pmr::memory_resource & resource = *std::pmr::get_default_resource());
+[[nodiscard]] LCF_LOG_API std::expected<FileSink, std::error_code> make_file_sink(
+    const FileSinkOptions & options,
+    std::pmr::memory_resource & resource = *std::pmr::get_default_resource()) noexcept;
+[[nodiscard]] LCF_LOG_API CallbackSink make_callback_sink(
+    std::function<void(const Record &)> callback,
+    std::pmr::memory_resource & resource = *std::pmr::get_default_resource());
 
 } // namespace lcf::log
