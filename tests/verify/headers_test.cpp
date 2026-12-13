@@ -1,4 +1,6 @@
-#include "library_under_test.h"
+#if !LCF_TEST_USE_MODULES
+    #include "library_under_test.h"
+#endif
 
 #include <gtest/gtest.h>
 
@@ -7,13 +9,18 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <memory_resource>
+#include <optional>
 #include <ranges>
+#include <source_location>
 #include <sstream>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #if defined(_WIN32)
@@ -24,6 +31,10 @@
         #define NOMINMAX
     #endif
     #include <windows.h>
+#endif
+
+#if LCF_TEST_USE_MODULES
+    #include "library_under_test.h"
 #endif
 
 namespace llog = lcf::log;
