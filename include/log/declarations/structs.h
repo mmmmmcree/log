@@ -64,23 +64,19 @@ struct ColorStyle
 
     consteval ColorStyle(TextStyle style = TextStyle::eDefault) noexcept : m_style(style) {}
     consteval ColorStyle(Rgb color) noexcept : m_style(TextStyle::eDefault), m_stop_count(1), m_stops {color} {}
-
     template <std::integral Int>
     requires (not std::same_as<std::remove_cv_t<Int>, bool>)
     consteval ColorStyle(Int hex_rgb) : m_style(TextStyle::eDefault), m_stop_count(1), m_stops {details::parse_hex_rgb_int(hex_rgb)} {}
-
     template <std::size_t N>
     requires (N > 0 and N <= k_max_stops)
     consteval ColorStyle(const std::array<Rgb, N> & stops) noexcept : m_style(TextStyle::eDefault), m_stop_count(N)
     {
         std::ranges::copy(stops, m_stops.begin());
     }
-
     constexpr TextStyle getStyle() const noexcept { return m_style; }
     constexpr std::size_t getStopCount() const noexcept { return m_stop_count; }
     constexpr bool hasCustomStops() const noexcept { return m_stop_count > 0; }
     constexpr std::span<const Rgb> getStops() const noexcept { return {m_stops.data(), m_stop_count}; }
-
     template <std::size_t N>
     requires (N <= k_max_stops)
     consteval std::array<Rgb, N> toArray() const noexcept

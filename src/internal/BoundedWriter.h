@@ -1,10 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <iterator>
 #include <span>
 #include <string_view>
@@ -50,19 +50,23 @@ public:
         if (sv.empty()) { return; }
         const std::size_t avail = m_capacity - m_size;
         if (sv.size() <= avail) {
-            std::memcpy(m_data_p + m_size, sv.data(), sv.size());
+            std::ranges::copy(sv, m_data_p + m_size);
             m_size += sv.size();
             return;
         }
         if (avail > 0u) {
-            std::memcpy(m_data_p + m_size, sv.data(), avail);
+            std::ranges::copy_n(sv.data(), avail, m_data_p + m_size);
             m_size += avail;
         }
         m_truncated = true;
     }
     void appendRepeat(char ch, std::size_t count) noexcept
     {
-        for (std::size_t i = 0u; i < count; ++i) { this->push_back(ch); }
+        const std::size_t avail = m_capacity - m_size;
+        const std::size_t to_write = std::min(count, avail);
+        std::ranges::fill_n(m_data_p + m_size, to_write, ch);
+        m_size += to_write;
+        m_truncated = m_truncated or (count > avail);
     }
     void appendUint(std::uint64_t value, std::size_t min_width = 0, char pad = '0') noexcept
     {

@@ -16,6 +16,9 @@ namespace lcf::log {
 
 namespace {
 
+namespace stdr = std::ranges;
+namespace stdv = std::views;
+
 struct ThemeView
 {
     std::span<const Rgb> levelPalette(Level level) const noexcept { return m_level_f(m_owner_p, level); }
@@ -110,7 +113,7 @@ constexpr std::uint32_t pack_time_token(std::string_view token) noexcept
 {
     if (token.size() > 2u) { return 0xFFFFFFFFu; }
     std::uint32_t key = static_cast<std::uint32_t>(token.size()) << 16u;
-    for (const auto [index, ch] : std::views::enumerate(token)) {
+    for (const auto [index, ch] : stdv::enumerate(token)) {
         key |= static_cast<std::uint32_t>(static_cast<unsigned char>(ch)) << (static_cast<unsigned>(index) * 8u);
     }
     return key;
@@ -290,21 +293,25 @@ void append_with_optional_color(details::BoundedWriter & out, std::string_view t
     else { append_bold_plain(out, text, bold); }
 }
 
+std::size_t find_closing_quote(std::string_view text, std::size_t open) noexcept
+{
+    bool escaped = false;
+    for (const std::size_t pos : stdv::iota(open + 1u, text.size())) {
+        const char ch = text[pos];
+        if (escaped) { escaped = false; continue; }
+        if (ch == '\\') { escaped = true; continue; }
+        if (ch == '"') { return pos; }
+    }
+    return std::string_view::npos;
+}
+
 void append_quoted_rainbow(details::BoundedWriter & out, std::string_view text, std::span<const Rgb> rainbow_palette, std::optional<Rgb> base_color, bool bold) noexcept
 {
     for (std::size_t cursor = 0; cursor < text.size(); ) {
         const std::size_t open = text.find('"', cursor);
         if (open == std::string_view::npos) { append_with_optional_color(out, text.substr(cursor), base_color, bold); break; }
-        std::size_t close = open + 1;
-        bool escaped = false;
-        while (close < text.size()) {
-            const char ch = text[close];
-            if (escaped) { escaped = false; }
-            else if (ch == '\\') { escaped = true; }
-            else if (ch == '"') { break; }
-            ++close;
-        }
-        if (close >= text.size()) { append_with_optional_color(out, text.substr(cursor), base_color, bold); break; }
+        const std::size_t close = find_closing_quote(text, open);
+        if (close == std::string_view::npos) { append_with_optional_color(out, text.substr(cursor), base_color, bold); break; }
         append_with_optional_color(out, text.substr(cursor, open - cursor), base_color, bold);
         details::append_gradient_ansi_to(out, text.substr(open, close - open + 1), rainbow_palette, bold);
         cursor = close + 1;
@@ -397,8 +404,9 @@ std::string_view finalize_line_buffer(std::span<char> full_buf, details::Bounded
     if (body_writer.isTruncated()) { body_writer.trimToUtf8Boundary(); }
     std::size_t len = body_writer.size();
     if (ansi_mode and body_writer.isTruncated() and len + 5 <= full_buf.size()) {
-        std::memcpy(full_buf.data() + len, "\x1b[0m", 4);
-        len += 4;
+        constexpr std::string_view k_sgr_reset = "\x1b[0m";
+        stdr::copy(k_sgr_reset, full_buf.data() + len);
+        len += k_sgr_reset.size();
     }
     if (len < full_buf.size()) { full_buf[len++] = '\n'; }
     else { full_buf[full_buf.size() - 1] = '\n'; len = full_buf.size(); }
@@ -470,7 +478,7 @@ std::string_view render_record_into(const Record & record, std::string_view sepa
     details::BoundedWriter scratch {section_buf};
     bool has_emitted = false;
     bool saw_message = false;
-    for (std::size_t i = 0; i < sections.m_count; ++i) {
+    for (const std::size_t i : stdv::iota(std::size_t {0u}, sections.m_count)) {
         const SectionFields sec = sections.at(i, record.m_level);
         if (sec.m_kind == SectionKind::eMessage) { saw_message = true; }
         if (not sec.m_enabled) { continue; }

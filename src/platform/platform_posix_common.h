@@ -61,7 +61,7 @@ inline ConsoleProbeResult probe_console_common(ConsoleStream stream) noexcept
     constexpr std::array<const char *, 3> k_truecolor_envs {"WT_SESSION", "KITTY_WINDOW_ID", "ALACRITTY_WINDOW_ID"};
     constexpr std::array<std::string_view, 7> k_truecolor_terms {"direct", "truecolor", "kitty", "alacritty", "wezterm", "ghostty", "foot"};
     const std::string_view term_program = get_env_view("TERM_PROGRAM");
-    const bool matched_program = stdr::find(k_truecolor_programs, term_program) != k_truecolor_programs.end();
+    const bool matched_program = stdr::contains(k_truecolor_programs, term_program);
     const bool matched_env = stdr::any_of(k_truecolor_envs, [](const char * name) noexcept { return not get_env_view(name).empty(); });
     const bool matched_term = stdr::any_of(k_truecolor_terms, [term = result.m_term](std::string_view tag) noexcept { return contains_ci(term, tag); });
     result.m_caps.m_supports_truecolor = matched_program or matched_env or matched_term;

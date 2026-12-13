@@ -335,7 +335,7 @@ TEST(CompileLevel, CompiledOutLevelsAreNoOps)
 #endif
 
     std::vector<llog::Level> captured;
-    auto sink_sp = llog::make_callback_sink([&](const llog::Record & rec) {
+    auto sink = llog::make_callback_sink([&](const llog::Record & rec) {
         captured.push_back(rec.m_level);
     });
 
@@ -343,7 +343,7 @@ TEST(CompileLevel, CompiledOutLevelsAreNoOps)
     options.setLoggerName("compile_lvl")
         .setLevel(llog::Level::eTrace)
         .disableConsole()
-        .addSink(sink_sp);
+        .addSink(sink);
 
     auto created = llog::make_logger(options);
     ASSERT_TRUE(created.has_value());
@@ -451,7 +451,7 @@ TEST(Logger, NttpStylesLevelFilteringAndSourceLocation)
     };
 
     std::vector<Captured> records;
-    auto sink_sp = llog::make_callback_sink([&](const llog::Record & rec) {
+    auto sink = llog::make_callback_sink([&](const llog::Record & rec) {
         records.push_back(Captured {
             .m_level = rec.m_level,
             .m_logger_name = std::string {rec.m_logger_name},
@@ -468,7 +468,7 @@ TEST(Logger, NttpStylesLevelFilteringAndSourceLocation)
     options.setLoggerName("engine")
         .setLevel(llog::Level::eInfo)
         .disableConsole()
-        .addSink(sink_sp);
+        .addSink(sink);
 
     auto created = llog::make_logger(options);
     ASSERT_TRUE(created.has_value());
@@ -541,7 +541,7 @@ TEST(Logger, QueuedDispatchWakeableDrainAndOverflow)
     EXPECT_FALSE(static_cast<bool>(wake_ref));
 
     std::vector<std::string> delivered;
-    auto sink_sp = llog::make_callback_sink([&](const llog::Record & rec) {
+    auto sink = llog::make_callback_sink([&](const llog::Record & rec) {
         delivered.emplace_back(rec.m_message);
     });
 
@@ -553,7 +553,7 @@ TEST(Logger, QueuedDispatchWakeableDrainAndOverflow)
         .setOverflowPolicy(llog::OverflowPolicy::eDropOldest)
         .setWakeTarget(wakeable)
         .disableConsole()
-        .addSink(sink_sp);
+        .addSink(sink);
 
     auto created = llog::make_logger(options);
     ASSERT_TRUE(created.has_value());
@@ -596,7 +596,7 @@ TEST(Module, ConfigureAppliesGloballyAndRejectsInvalidOptions)
     EXPECT_EQ(bad_ec, llog::errc::invalid_queue_capacity);
 
     std::vector<std::string> messages;
-    auto sink_sp = llog::make_callback_sink([&](const llog::Record & rec) {
+    auto sink = llog::make_callback_sink([&](const llog::Record & rec) {
         messages.emplace_back(rec.m_message);
     });
 
@@ -604,7 +604,7 @@ TEST(Module, ConfigureAppliesGloballyAndRejectsInvalidOptions)
     good.setLoggerName("global_app")
         .setLevel(llog::Level::eWarn)
         .disableConsole()
-        .addSink(sink_sp);
+        .addSink(sink);
     ASSERT_FALSE(static_cast<bool>(llog::configure(std::move(good))));
     EXPECT_TRUE(llog::is_configured());
 

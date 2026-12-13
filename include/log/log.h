@@ -7,10 +7,10 @@
 #include <log/Theme.h>
 #include <log/config/defaults.h>
 #include <log/config/macros.h>
-#include <log/error.h>
 #include <log/declarations/concepts.h>
 #include <log/declarations/enums.h>
 #include <log/declarations/structs.h>
+#include <log/error.h>
 #include <log/export.h>
 #include <log/options.h>
 #include <log/presets.h>

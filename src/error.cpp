@@ -23,7 +23,6 @@ class LogErrorCategory final : public std::error_category
 {
 public:
     const char * name() const noexcept override { return "lcf.log"; }
-
     std::string message(int value) const override
     {
         if (value >= 0 and static_cast<std::size_t>(value) < k_error_messages.size()) {

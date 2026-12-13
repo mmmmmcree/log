@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <ranges>
 #include <string>
 #include <utility>
 
@@ -14,6 +15,7 @@ namespace lcf::log {
 namespace {
 
 namespace stdr = std::ranges;
+namespace stdv = std::views;
 
 struct Utf8Unit
 {
@@ -54,7 +56,7 @@ Rgb sample_palette(std::span<const Rgb> stops, double t, bool wrap) noexcept
 {
     if (stops.empty()) { return Rgb {255, 255, 255}; }
     if (stops.size() == 1) { return stops[0]; }
-    t = wrap ? wrap_phase_unit(t, not (stops.front() == stops.back())) : std::clamp(t, 0.0, 1.0);
+    t = wrap ? wrap_phase_unit(t, stops.front() != stops.back()) : std::clamp(t, 0.0, 1.0);
     const double scaled = t * static_cast<double>(stops.size() - 1);
     const std::size_t idx = std::min(stops.size() - 2, static_cast<std::size_t>(scaled));
     return blend_rgb(stops[idx], stops[idx + 1], scaled - static_cast<double>(idx));
@@ -119,25 +121,29 @@ constexpr bool is_zero_width_codepoint(std::uint32_t cp) noexcept
     return in_codepoint_range(cp, 0x0300u, 0x036Fu) or in_codepoint_range(cp, 0xFE00u, 0xFE0Fu) or cp == 0x200Du;
 }
 
+constexpr int codepoint_width(std::uint32_t cp) noexcept
+{
+    if (cp == '\r' or cp == '\n' or is_zero_width_codepoint(cp)) { return 0; }
+    return 1 + static_cast<int>(is_wide_codepoint(cp));
+}
+
 constexpr Utf8Unit next_utf8_unit(std::string_view text, std::size_t pos) noexcept
 {
     const auto b0 = static_cast<std::uint8_t>(text[pos]);
-    std::size_t len = 1u;
-    std::uint32_t cp = b0;
     const std::size_t expected = details::utf8_lead_length(b0);
-    if (expected > 1u and pos + expected <= text.size()) {
-        // Payload mask for 2/3/4-byte lead bytes is (0x7Fu >> expected) -> 0x1F, 0x0F, 0x07.
-        std::uint32_t decoded = b0 & (0x7Fu >> expected);
-        bool valid = true;
-        for (std::size_t i = 1u; i < expected; ++i) {
-            const auto bi = static_cast<std::uint8_t>(text[pos + i]);
-            if (not details::is_utf8_continuation(bi)) { valid = false; break; }
-            decoded = (decoded << k_utf8_payload_bits) | (bi & k_utf8_payload_mask);
-        }
-        if (valid) { len = expected; cp = decoded; }
+    if (expected == 1u or pos + expected > text.size()) {
+        return Utf8Unit {text.substr(pos, 1u), b0, codepoint_width(b0), pos + 1u};
     }
-    const int width = (cp == '\r' or cp == '\n' or is_zero_width_codepoint(cp)) ? 0 : (is_wide_codepoint(cp) ? 2 : 1);
-    return Utf8Unit {text.substr(pos, len), cp, width, pos + len};
+    // Payload mask for 2/3/4-byte lead bytes is (0x7Fu >> expected) -> 0x1F, 0x0F, 0x07.
+    std::uint32_t decoded = b0 & (0x7Fu >> expected);
+    for (const std::size_t i : stdv::iota(std::size_t {1u}, expected)) {
+        const auto bi = static_cast<std::uint8_t>(text[pos + i]);
+        if (not details::is_utf8_continuation(bi)) {
+            return Utf8Unit {text.substr(pos, 1u), b0, codepoint_width(b0), pos + 1u};
+        }
+        decoded = (decoded << k_utf8_payload_bits) | (bi & k_utf8_payload_mask);
+    }
+    return Utf8Unit {text.substr(pos, expected), decoded, codepoint_width(decoded), pos + expected};
 }
 
 constexpr int measure_utf8_columns(std::string_view text) noexcept
@@ -209,7 +215,7 @@ void emit_gradient_impl(SinkFn && append_sv, std::string_view utf8_text, std::sp
         }
         const double t = total_cols <= 2 ? 0.5 : (center / denom);
         const Rgb color = sample_palette(stops, t + phase_shift, wrap);
-        if (not has_color or not (color == last_color)) {
+        if (not has_color or color != last_color) {
             append_sv(format_sgr_fg(sgr_buf, color, bold));
             last_color = color;
             has_color = true;

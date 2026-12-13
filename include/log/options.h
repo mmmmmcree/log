@@ -46,7 +46,7 @@ public:
     // Every section except eMessage is optional; eMessage always remains enabled.
     Self & setEnabled(bool enabled) noexcept
     {
-        m_enabled = (m_kind == SectionKind::eMessage) ? true : enabled;
+        m_enabled = (m_kind == SectionKind::eMessage) or enabled;
         return *this;
     }
     Self & setFormat(std::string_view format) { m_format.assign(format); return *this; }
@@ -284,10 +284,9 @@ private:
     {
         bool has_message = false;
         for (auto & section : m_sections) {
-            if (section.getKind() == SectionKind::eMessage) {
-                section.setEnabled(true);
-                has_message = true;
-            }
+            if (section.getKind() != SectionKind::eMessage) { continue; }
+            section.setEnabled(true);
+            has_message = true;
         }
         if (not has_message) { m_sections.push_back(SectionOptions::message()); }
     }
