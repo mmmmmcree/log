@@ -15,6 +15,8 @@
 #include <log/options.h>
 #include <log/presets.h>
 #include <log/sinks.h>
+#include <log/utils/SharedHandle.h>
+#include <log/utils/UniqueHandle.h>
 #include <log/utils/ansi_color.h>
 #include <log/utils/format_record.h>
 

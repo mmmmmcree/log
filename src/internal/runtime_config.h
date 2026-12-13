@@ -15,7 +15,6 @@
 #include <cstddef>
 #include <expected>
 #include <iterator>
-#include <memory>
 #include <memory_resource>
 #include <optional>
 #include <ranges>
@@ -28,8 +27,6 @@
 
 namespace lcf::log::details {
 
-inline constexpr std::size_t k_shared_ctrl_overhead = 128u;
-inline constexpr std::size_t k_pmr_alloc_slack = 64u;
 inline constexpr std::size_t k_min_line_bytes = 32u;
 inline constexpr std::size_t k_min_section_message_bytes = 64u;
 inline constexpr std::size_t k_section_extra_bytes = 256u;
@@ -44,22 +41,22 @@ constexpr std::size_t effective_section_buffer_bytes(std::size_t max_message_byt
     return std::max(max_message_bytes, k_min_section_message_bytes) + k_section_extra_bytes;
 }
 
-template <typename T>
-constexpr StorageRequirements storage_for_shared() noexcept
+constexpr StorageRequirements container_overhead(std::size_t count) noexcept
 {
-    return StorageRequirements {sizeof(T) + k_shared_ctrl_overhead, alignof(std::max_align_t)};
+#if defined(_ITERATOR_DEBUG_LEVEL) && _ITERATOR_DEBUG_LEVEL != 0
+    // MSVC allocates a two-pointer iterator proxy per container, even when empty.
+    return StorageRequirements::for_type<void *>(2u * count);
+#else
+    (void)count;
+    return {};
+#endif
 }
 
 constexpr StorageRequirements storage_for_string(std::size_t length) noexcept
 {
-    return length == 0u ? StorageRequirements {} : StorageRequirements {length + k_pmr_alloc_slack, alignof(std::max_align_t)};
-}
-
-template <typename T>
-constexpr StorageRequirements storage_for_vector(std::size_t count) noexcept
-{
-    if (count == 0u) { return {}; }
-    return StorageRequirements::for_type<T>(count) + StorageRequirements {k_pmr_alloc_slack, alignof(std::max_align_t)};
+    if (length == 0u) { return {}; }
+    // Matches MSVC/libc++ 16-byte string capacity rounding (>= libstdc++ length + 1).
+    return {(length | std::size_t {15u}) + 1u, alignof(void *)};
 }
 
 template <std::size_t N, std::size_t... Is>
@@ -95,7 +92,10 @@ struct PmrSectionOptions
         SectionOptions out {m_kind, std::string_view {m_format.data(), m_format.size()}};
         out.setEnabled(m_enabled);
         switch (m_color_mode) {
-            case SectionColorMode::eSolid: { if (not m_palette.empty()) { out.setColor(m_palette.front()); } else { out.setColorMode(m_color_mode); } } break;
+            case SectionColorMode::eSolid: {
+                if (not m_palette.empty()) { out.setColor(m_palette.front()); }
+                else { out.setColorMode(m_color_mode); }
+            } break;
             case SectionColorMode::eGradient: { out.setPalette(std::span<const Rgb> {m_palette}); } break;
             default: { out.setColorMode(m_color_mode); } break;
         }
@@ -113,32 +113,41 @@ struct PmrSectionOptions
 
 struct PmrFormatOptions
 {
-    explicit PmrFormatOptions(std::pmr::memory_resource * resource_p) : m_separator(resource_p), m_sections(resource_p) {}
-
-    static PmrFormatOptions from_options(const FormatOptions & src, std::pmr::memory_resource & resource)
+    PmrFormatOptions(const FormatOptions & src, std::pmr::memory_resource & resource) :
+        m_separator(src.getSeparator().data(), src.getSeparator().size(), &resource),
+        m_sections(&resource)
     {
-        PmrFormatOptions out {&resource};
-        const std::string_view sep = src.getSeparator();
-        out.m_separator.assign(sep.data(), sep.size());
         const auto src_sections = src.getSections();
-        out.m_sections.reserve(src_sections.size() + 1u);
-        bool has_message = false;
-        for (const auto & sec : src_sections) {
-            if (sec.getKind() == SectionKind::eMessage) { has_message = true; }
-            out.m_sections.emplace_back(sec, &resource);
-        }
-        if (not has_message) { out.m_sections.emplace_back(SectionOptions::message(), &resource); }
-        return out;
+        const bool has_message = std::ranges::any_of(src_sections, [](const SectionOptions & sec) noexcept {
+            return sec.getKind() == SectionKind::eMessage;
+        });
+        m_sections.reserve(src_sections.size() + static_cast<std::size_t>(not has_message));
+        for (const auto & sec : src_sections) { m_sections.emplace_back(sec, &resource); }
+        if (not has_message) { m_sections.emplace_back(SectionOptions::message(), &resource); }
     }
+
     static StorageRequirements storage_requirements(const FormatOptions & src) noexcept
     {
         StorageRequirements req {};
+        req += container_overhead(1u);
         req += storage_for_string(src.getSeparator().size());
+        req += container_overhead(1u);
         const auto sections = src.getSections();
-        req += storage_for_vector<PmrSectionOptions>(sections.size() + 1u);
+        const bool has_message = std::ranges::any_of(sections, [](const SectionOptions & sec) noexcept {
+            return sec.getKind() == SectionKind::eMessage;
+        });
+        const std::size_t section_count = sections.size() + static_cast<std::size_t>(not has_message);
+        req += StorageRequirements::for_type<PmrSectionOptions>(section_count);
         for (const auto & sec : sections) {
+            req += container_overhead(1u);
             req += storage_for_string(sec.getFormat().size());
-            req += storage_for_vector<Rgb>(sec.getPalette().size());
+            req += container_overhead(1u);
+            req += StorageRequirements::for_type<Rgb>(sec.getPalette().size());
+        }
+        if (not has_message) {
+            req += container_overhead(1u);
+            req += storage_for_string(SectionOptions::default_format_for(SectionKind::eMessage).size());
+            req += container_overhead(1u);
         }
         return req;
     }
@@ -159,44 +168,42 @@ struct PmrFormatOptions
 
 struct PmrTheme
 {
-    explicit PmrTheme(std::pmr::memory_resource * resource_p) :
-        m_level_palettes(make_pmr_palette_array<k_loggable_level_count>(resource_p)),
-        m_section_palettes(make_pmr_palette_array<k_section_kind_count>(resource_p)),
-        m_rainbow_palette(resource_p),
-        m_accent_palette(resource_p) {}
-
-    static PmrTheme from_theme(const Theme & src, std::pmr::memory_resource & resource)
+    PmrTheme(const Theme & src, std::pmr::memory_resource & resource) :
+        m_muted(src.getMutedColor()),
+        m_text(src.getTextColor()),
+        m_use_default_text_color(src.isUsingDefaultTextColor()),
+        m_rainbow_quoted_strings(src.hasRainbowQuotedStrings()),
+        m_level_palettes(make_pmr_palette_array<k_loggable_level_count>(&resource)),
+        m_section_palettes(make_pmr_palette_array<k_section_kind_count>(&resource)),
+        m_rainbow_palette(&resource),
+        m_accent_palette(&resource)
     {
-        PmrTheme out {&resource};
-        out.m_muted = src.getMutedColor();
-        out.m_text = src.getTextColor();
-        out.m_use_default_text_color = src.isUsingDefaultTextColor();
-        out.m_rainbow_quoted_strings = src.hasRainbowQuotedStrings();
-        for (auto [index, dst] : std::views::enumerate(out.m_level_palettes)) {
+        for (auto [index, dst] : std::views::enumerate(m_level_palettes)) {
             const auto pal = src.getLevelPalette(static_cast<Level>(index));
             dst.assign(pal.begin(), pal.end());
         }
-        for (auto [index, dst] : std::views::enumerate(out.m_section_palettes)) {
+        for (auto [index, dst] : std::views::enumerate(m_section_palettes)) {
             const auto pal = src.getSectionPalette(static_cast<SectionKind>(index));
             dst.assign(pal.begin(), pal.end());
         }
         const auto rainbow_pal = src.getRainbowPalette();
-        out.m_rainbow_palette.assign(rainbow_pal.begin(), rainbow_pal.end());
+        m_rainbow_palette.assign(rainbow_pal.begin(), rainbow_pal.end());
         const auto accent_pal = src.getAccentPalette();
-        out.m_accent_palette.assign(accent_pal.begin(), accent_pal.end());
-        return out;
+        m_accent_palette.assign(accent_pal.begin(), accent_pal.end());
     }
+
     static StorageRequirements storage_requirements(const Theme & src) noexcept
     {
         StorageRequirements req {};
-        for (std::size_t i = 0u; i < k_loggable_level_count; ++i) {
-            req += storage_for_vector<Rgb>(src.getLevelPalette(static_cast<Level>(i)).size());
+        req += container_overhead(k_loggable_level_count + k_section_kind_count + 2u);
+        for (const std::size_t i : std::views::iota(std::size_t {0u}, k_loggable_level_count)) {
+            req += StorageRequirements::for_type<Rgb>(src.getLevelPalette(static_cast<Level>(i)).size());
         }
-        for (std::size_t i = 0u; i < k_section_kind_count; ++i) {
-            req += storage_for_vector<Rgb>(src.getSectionPalette(static_cast<SectionKind>(i)).size());
+        for (const std::size_t i : std::views::iota(std::size_t {0u}, k_section_kind_count)) {
+            req += StorageRequirements::for_type<Rgb>(src.getSectionPalette(static_cast<SectionKind>(i)).size());
         }
-        req += storage_for_vector<Rgb>(src.getRainbowPalette().size());
-        req += storage_for_vector<Rgb>(src.getAccentPalette().size());
+        req += StorageRequirements::for_type<Rgb>(src.getRainbowPalette().size());
+        req += StorageRequirements::for_type<Rgb>(src.getAccentPalette().size());
         return req;
     }
     Theme toTheme() const
@@ -260,7 +267,7 @@ private:
 struct SinkFormatBuffers
 {
     SinkFormatBuffers(const FormatOptions & format, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
-        m_format(PmrFormatOptions::from_options(format, resource)),
+        m_format(format, resource),
         m_line_buf(effective_line_buffer_bytes(max_line_bytes), '\0', &resource),
         m_section_buf(effective_section_buffer_bytes(max_message_bytes), '\0', &resource) {}
 
@@ -268,11 +275,13 @@ struct SinkFormatBuffers
     {
         StorageRequirements req {};
         req += PmrFormatOptions::storage_requirements(format);
-        req += storage_for_vector<char>(effective_line_buffer_bytes(max_line_bytes));
-        req += storage_for_vector<char>(effective_section_buffer_bytes(max_message_bytes));
+        req += container_overhead(1u);
+        req += StorageRequirements::for_type<char>(effective_line_buffer_bytes(max_line_bytes));
+        req += container_overhead(1u);
+        req += StorageRequirements::for_type<char>(effective_section_buffer_bytes(max_message_bytes));
         return req;
     }
-    void setFormat(const FormatOptions & format, std::pmr::memory_resource & resource) { m_format = PmrFormatOptions::from_options(format, resource); }
+    void setFormat(const FormatOptions & format, std::pmr::memory_resource & resource) { m_format = PmrFormatOptions {format, resource}; }
     FormatOptions toFormatOptions() const { return m_format.toFormatOptions(); }
     std::string_view formatPlain(const Record & record) noexcept { return format_record_plain_into(record, m_format, m_line_buf, m_section_buf); }
     std::string_view formatAnsi(const Record & record, const PmrTheme & theme) noexcept { return format_record_ansi_into(record, m_format, theme, m_line_buf, m_section_buf); }

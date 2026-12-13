@@ -4,7 +4,6 @@
 #include "platform/platform.h"
 
 #include <atomic>
-#include <memory>
 #include <memory_resource>
 #include <mutex>
 #include <utility>
@@ -19,21 +18,23 @@ FormatOptions resolve_format(const ConsoleSinkOptions & options);
 
 } // namespace
 
-struct ConsoleSink::Impl
+namespace details {
+
+struct ConsoleSinkImpl final : SinkBase
 {
 public:
-    Impl(const ConsoleSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
-        m_resource_p(&resource),
+    ConsoleSinkImpl(const ConsoleSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
+        m_resource(resource),
         m_filter(options.getLevel()),
         m_stream(to_platform_stream(options.getTarget())),
         m_buffers(resolve_format(options), max_message_bytes, max_line_bytes, resource),
-        m_theme(details::PmrTheme::from_theme(resolve_theme(options), resource)),
+        m_theme(resolve_theme(options), resource),
         m_color_mode(std::to_underlying(options.getColorMode()))
     {
         this->updateColorStateLocked();
     }
 public:
-    void write(const Record & record)
+    void write(const Record & record) override
     {
         if (not m_filter.shouldLog(record.m_level)) { return; }
         std::scoped_lock lock {m_mutex};
@@ -41,18 +42,23 @@ public:
         const std::string_view line = use_color ? m_buffers.formatAnsi(record, m_theme) : m_buffers.formatPlain(record);
         platform::write_console(m_stream, line, use_color);
     }
-    void flush()
+    void flush() override
     {
         std::scoped_lock lock {m_mutex};
         platform::flush_console(m_stream);
     }
+    bool shouldLog(Level level) const noexcept override { return m_filter.shouldLog(level); }
+    void destroySelf() noexcept override
+    {
+        std::pmr::polymorphic_allocator<ConsoleSinkImpl> alloc {&m_resource};
+        alloc.delete_object(this);
+    }
     void setLevel(Level level) noexcept { m_filter.setLevel(level); }
     Level getLevel() const noexcept { return m_filter.getLevel(); }
-    bool shouldLog(Level level) const noexcept { return m_filter.shouldLog(level); }
     void setTheme(const Theme & theme)
     {
         std::scoped_lock lock {m_mutex};
-        m_theme = details::PmrTheme::from_theme(theme, *m_resource_p);
+        m_theme = PmrTheme {theme, m_resource};
     }
     Theme getTheme() const
     {
@@ -62,7 +68,7 @@ public:
     void setFormat(const FormatOptions & format)
     {
         std::scoped_lock lock {m_mutex};
-        m_buffers.setFormat(format, *m_resource_p);
+        m_buffers.setFormat(format, m_resource);
     }
     FormatOptions getFormat() const
     {
@@ -90,36 +96,19 @@ private:
     }
 private:
     mutable std::mutex m_mutex {};
-    std::pmr::memory_resource * m_resource_p = nullptr;
-    details::SinkLevelFilter m_filter;
+    std::pmr::memory_resource & m_resource;
+    SinkLevelFilter m_filter;
     platform::ConsoleStream m_stream;
-    details::SinkFormatBuffers m_buffers;
-    details::PmrTheme m_theme;
+    SinkFormatBuffers m_buffers;
+    PmrTheme m_theme;
     std::atomic<std::uint8_t> m_color_mode {std::to_underlying(ColorMode::eAuto)};
     std::atomic<bool> m_color_enabled {false};
 };
 
-ConsoleSink::~ConsoleSink() noexcept = default;
-AnySink ConsoleSink::toAnySink() const noexcept { return AnySink {m_impl_sp}; }
-void ConsoleSink::write(const Record & record) { if (m_impl_sp) { m_impl_sp->write(record); } }
-void ConsoleSink::flush() { if (m_impl_sp) { m_impl_sp->flush(); } }
-void ConsoleSink::setLevel(Level level) noexcept { if (m_impl_sp) { m_impl_sp->setLevel(level); } }
-Level ConsoleSink::getLevel() const noexcept { return m_impl_sp ? m_impl_sp->getLevel() : Level::eOff; }
-bool ConsoleSink::shouldLog(Level level) const noexcept { return m_impl_sp and m_impl_sp->shouldLog(level); }
-void ConsoleSink::setTheme(Theme theme) { if (m_impl_sp) { m_impl_sp->setTheme(theme); } }
-Theme ConsoleSink::getTheme() const { return m_impl_sp ? m_impl_sp->getTheme() : Theme::make_default(); }
-void ConsoleSink::setFormat(FormatOptions format) { if (m_impl_sp) { m_impl_sp->setFormat(format); } }
-FormatOptions ConsoleSink::getFormat() const { return m_impl_sp ? m_impl_sp->getFormat() : FormatOptions::make_default(); }
-void ConsoleSink::setColorMode(ColorMode mode) { if (m_impl_sp) { m_impl_sp->setColorMode(mode); } }
-ColorMode ConsoleSink::getColorMode() const noexcept { return m_impl_sp ? m_impl_sp->getColorMode() : ColorMode::eNever; }
-bool ConsoleSink::isColorEnabled() const noexcept { return m_impl_sp and m_impl_sp->isColorEnabled(); }
-
-namespace details {
-
 StorageRequirements SinkAccess::console_storage_requirements(const ConsoleSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept
 {
     StorageRequirements req {};
-    req += storage_for_shared<ConsoleSink::Impl>();
+    req += StorageRequirements::for_type<ConsoleSinkImpl>();
     req += SinkFormatBuffers::storage_requirements(resolve_format(options), max_message_bytes, max_line_bytes);
     req += PmrTheme::storage_requirements(resolve_theme(options));
     return req;
@@ -127,11 +116,36 @@ StorageRequirements SinkAccess::console_storage_requirements(const ConsoleSinkOp
 
 ConsoleSink SinkAccess::make_console_pmr(const ConsoleSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource)
 {
-    std::pmr::polymorphic_allocator<ConsoleSink::Impl> alloc {&resource};
-    return ConsoleSink {std::allocate_shared<ConsoleSink::Impl>(alloc, options, max_message_bytes, max_line_bytes, resource)};
+    std::pmr::polymorphic_allocator<ConsoleSinkImpl> alloc {&resource};
+    return ConsoleSink {SharedHandle<ConsoleSinkImpl>::adopt(
+        alloc.new_object<ConsoleSinkImpl>(options, max_message_bytes, max_line_bytes, resource))};
 }
 
 } // namespace details
+
+void SharedHandleTraits<details::ConsoleSinkImpl>::addRef(details::ConsoleSinkImpl * ptr) noexcept
+{
+    if (ptr) { ptr->addRef(); }
+}
+
+void SharedHandleTraits<details::ConsoleSinkImpl>::release(details::ConsoleSinkImpl * ptr) noexcept
+{
+    if (ptr) { ptr->release(); }
+}
+
+AnySink ConsoleSink::toAnySink() const noexcept { return AnySink {SharedHandle<details::SinkBase>::retain(m_impl.get())}; }
+void ConsoleSink::write(const Record & record) { if (m_impl) { m_impl->write(record); } }
+void ConsoleSink::flush() { if (m_impl) { m_impl->flush(); } }
+void ConsoleSink::setLevel(Level level) noexcept { if (m_impl) { m_impl->setLevel(level); } }
+Level ConsoleSink::getLevel() const noexcept { return m_impl ? m_impl->getLevel() : Level::eOff; }
+bool ConsoleSink::shouldLog(Level level) const noexcept { return m_impl and m_impl->shouldLog(level); }
+void ConsoleSink::setTheme(Theme theme) { if (m_impl) { m_impl->setTheme(theme); } }
+Theme ConsoleSink::getTheme() const { return m_impl ? m_impl->getTheme() : Theme::make_default(); }
+void ConsoleSink::setFormat(FormatOptions format) { if (m_impl) { m_impl->setFormat(format); } }
+FormatOptions ConsoleSink::getFormat() const { return m_impl ? m_impl->getFormat() : FormatOptions::make_default(); }
+void ConsoleSink::setColorMode(ColorMode mode) { if (m_impl) { m_impl->setColorMode(mode); } }
+ColorMode ConsoleSink::getColorMode() const noexcept { return m_impl ? m_impl->getColorMode() : ColorMode::eNever; }
+bool ConsoleSink::isColorEnabled() const noexcept { return m_impl and m_impl->isColorEnabled(); }
 
 ConsoleSink make_console_sink(const ConsoleSinkOptions & options, std::pmr::memory_resource & resource)
 {

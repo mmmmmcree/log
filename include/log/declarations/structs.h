@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <source_location>
 #include <span>
 #include <string_view>
@@ -100,7 +101,13 @@ struct StorageRequirements
 {
     template <typename Value>
     static constexpr StorageRequirements for_type(std::size_t count = 1) noexcept
-    { return count ? StorageRequirements {sizeof(Value) * count, alignof(Value)} : StorageRequirements {}; }
+    {
+        if (count == 0u) { return {}; }
+        if (count > std::numeric_limits<std::size_t>::max() / sizeof(Value)) {
+            return {std::numeric_limits<std::size_t>::max(), alignof(Value)};
+        }
+        return {sizeof(Value) * count, alignof(Value)};
+    }
 
     constexpr StorageRequirements & operator+=(StorageRequirements right) noexcept
     {

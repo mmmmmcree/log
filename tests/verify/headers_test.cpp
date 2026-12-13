@@ -14,6 +14,7 @@
 #include <fstream>
 #include <memory>
 #include <memory_resource>
+#include <new>
 #include <optional>
 #include <ranges>
 #include <source_location>
@@ -858,3 +859,211 @@ TEST(Sink, ConsoleSinkFlushDoesNotBlockOnWin32Pipe)
     EXPECT_NE(captured.find("non-blocking-pipe-flush"), std::string::npos);
 }
 #endif
+
+TEST(Memory, SharedHandleIntrusiveLifecycleAndSizeof)
+{
+    static_assert(sizeof(llog::Logger) == sizeof(void *));
+    static_assert(sizeof(llog::ConsoleSink) == sizeof(void *));
+    static_assert(sizeof(llog::FileSink) == sizeof(void *));
+    static_assert(sizeof(llog::CallbackSink) == sizeof(void *));
+    static_assert(sizeof(llog::AnySink) == sizeof(void *));
+
+    struct TrackedObject
+    {
+        void addRef() noexcept { m_ref_count.fetch_add(1u, std::memory_order_relaxed); }
+        void release() noexcept
+        {
+            if (m_ref_count.fetch_sub(1u, std::memory_order_acq_rel) == 1u) {
+                ++(*m_destroyed_p);
+                delete this;
+            }
+        }
+
+        std::atomic<std::uint32_t> m_ref_count {1u};
+        int * m_destroyed_p = nullptr;
+        int m_value = 0;
+    };
+
+    static_assert(sizeof(llog::SharedHandle<TrackedObject>) == sizeof(void *));
+
+    int destroyed = 0;
+    {
+        auto h1 = llog::SharedHandle<TrackedObject>::adopt(new TrackedObject {.m_destroyed_p = &destroyed, .m_value = 77});
+        ASSERT_TRUE(static_cast<bool>(h1));
+        EXPECT_NE(h1, nullptr);
+        EXPECT_EQ(h1->m_value, 77);
+        EXPECT_EQ((*h1).m_value, 77);
+        EXPECT_EQ(h1->m_ref_count.load(), 1u);
+
+        const auto h2 = h1;
+        EXPECT_EQ(h1, h2);
+        EXPECT_EQ(h1->m_ref_count.load(), 2u);
+
+        auto h3 = llog::SharedHandle<TrackedObject>::retain(h1.get());
+        EXPECT_EQ(h1->m_ref_count.load(), 3u);
+
+        // Same-target copy assignment must be a safe no-op.
+        h3 = h2;
+        EXPECT_EQ(h1->m_ref_count.load(), 3u);
+
+        auto h4 = std::move(h3);
+        EXPECT_EQ(h3, nullptr);
+        EXPECT_EQ(h4, h1);
+        EXPECT_EQ(h1->m_ref_count.load(), 3u);
+
+        h4.reset();
+        EXPECT_FALSE(static_cast<bool>(h4));
+        EXPECT_EQ(h1->m_ref_count.load(), 2u);
+        EXPECT_EQ(destroyed, 0);
+    }
+    EXPECT_EQ(destroyed, 1);
+}
+
+TEST(Memory, UniqueHandlePointerAndCustomSentinelLifecycle)
+{
+    static int s_closed_fd = -1;
+    static int s_close_count = 0;
+    s_closed_fd = -1;
+    s_close_count = 0;
+
+    struct FdTraits
+    {
+        static constexpr int invalid() noexcept { return -1; }
+        static constexpr bool isValid(int fd) noexcept { return fd >= 0; }
+        static void close(int fd) noexcept { s_closed_fd = fd; ++s_close_count; }
+    };
+
+    struct PtrTraits : llog::DefaultUniqueHandleTraits<int *>
+    {
+        static void close(int * ptr) noexcept { delete ptr; }
+    };
+
+    using UniqueFd = llog::UniqueHandle<int, FdTraits>;
+    using UniqueIntPtr = llog::UniqueHandle<int *, PtrTraits>;
+
+    static_assert(sizeof(UniqueFd) == sizeof(int));
+    static_assert(sizeof(UniqueIntPtr) == sizeof(int *));
+
+    {
+        UniqueFd empty_fd {};
+        EXPECT_FALSE(static_cast<bool>(empty_fd));
+        EXPECT_EQ(empty_fd.get(), -1);
+
+        UniqueFd fd {42};
+        ASSERT_TRUE(static_cast<bool>(fd));
+        EXPECT_EQ(fd.get(), 42);
+
+        UniqueFd moved_fd {std::move(fd)};
+        EXPECT_FALSE(static_cast<bool>(fd));
+        EXPECT_EQ(moved_fd.get(), 42);
+        EXPECT_EQ(s_close_count, 0);
+
+        // Self-reset with the same valid handle must not close it.
+        moved_fd.reset(moved_fd.get());
+        EXPECT_EQ(s_close_count, 0);
+        EXPECT_EQ(moved_fd.get(), 42);
+
+        const int released = moved_fd.release();
+        EXPECT_EQ(released, 42);
+        EXPECT_FALSE(static_cast<bool>(moved_fd));
+        moved_fd.reset(released);
+    }
+    EXPECT_EQ(s_close_count, 1);
+    EXPECT_EQ(s_closed_fd, 42);
+
+    UniqueIntPtr ptr {new int {123}};
+    ASSERT_TRUE(static_cast<bool>(ptr));
+    EXPECT_NE(ptr, nullptr);
+    EXPECT_EQ(*ptr, 123);
+    ptr = nullptr;
+    EXPECT_EQ(ptr, nullptr);
+}
+
+TEST(Memory, BuiltinSinksShareIntrusiveRefcountWithAnySinkZeroAlloc)
+{
+    CountingMemoryResource counting_res {*std::pmr::get_default_resource()};
+    int received = 0;
+    llog::AnySink any_callback {};
+    {
+        auto cb_sink = llog::make_callback_sink([&](const llog::Record &) { ++received; }, counting_res);
+        ASSERT_TRUE(static_cast<bool>(cb_sink));
+        EXPECT_GT(counting_res.getAllocCount(), 0u);
+
+        counting_res.resetCounters();
+        any_callback = cb_sink.toAnySink();
+        const llog::AnySink any_implicit {cb_sink};
+        EXPECT_EQ(any_callback, any_implicit);
+        EXPECT_EQ(counting_res.getAllocCount(), 0u);
+        EXPECT_EQ(counting_res.getAllocBytes(), 0u);
+    }
+    // Typed CallbackSink was destroyed, yet AnySink keeps the exact same intrusive Impl alive.
+    ASSERT_TRUE(static_cast<bool>(any_callback));
+    any_callback.write(llog::Record {.m_level = llog::Level::eInfo, .m_message = "alive"});
+    EXPECT_EQ(received, 1);
+
+    counting_res.resetCounters();
+    auto console = llog::make_console_sink(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eNever), counting_res);
+    counting_res.resetCounters();
+    const llog::AnySink any_console_a = console.toAnySink();
+    const llog::AnySink any_console_b {console};
+    EXPECT_EQ(any_console_a, any_console_b);
+    EXPECT_EQ(counting_res.getAllocCount(), 0u);
+}
+
+TEST(Memory, ExactAlignedStorageRequirementsZeroSlack)
+{
+    const auto tmp_path = std::filesystem::temp_directory_path() / "lcf_log_verify_exact_pmr.log";
+    std::error_code ec;
+    std::filesystem::remove(tmp_path, ec);
+
+    auto custom_format = llog::FormatOptions::from_sections({
+        llog::SectionOptions::timestamp("{Y}-{m}-{d} {H}:{M}:{S}.{ms}"),
+        llog::SectionOptions::level("[{1}]"),
+        llog::SectionOptions::logger_name("<{}>").setPalette(llog::presets::k_violet_cyan),
+        llog::SectionOptions::message(),
+        llog::SectionOptions::source_location("({}:{})"),
+    });
+
+    llog::LogOptions options;
+    options.setLoggerName("exact_pmr_budget_long_logger_name")
+        .setLevel(llog::Level::eTrace)
+        .setDispatchMode(llog::DispatchMode::eQueued)
+        .setQueueCapacity(16)
+        .setBatchCapacity(4)
+        .setMaxMessageBytes(128)
+        .setMaxLineBytes(512)
+        .setTheme(llog::presets::make_neon_prism_theme())
+        .setFormat(std::move(custom_format))
+        .setConsoleOptions(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eNever))
+        .addFile(llog::FileSinkOptions {tmp_path.string()}.setTruncate(true));
+
+    const llog::StorageRequirements req = llog::get_storage_requirements(options);
+    ASSERT_GT(req.getSizeInBytes(), 0u);
+    ASSERT_GE(req.getAlignment(), alignof(void *));
+
+    // Allocate an aligned buffer of EXACTLY req.getSizeInBytes() with zero slack and null upstream.
+    struct AlignedDeleter
+    {
+        std::size_t m_alignment;
+        void operator()(std::byte * ptr) const noexcept { ::operator delete(ptr, std::align_val_t {m_alignment}); }
+    };
+    std::unique_ptr<std::byte, AlignedDeleter> exact_buf {
+        static_cast<std::byte *>(::operator new(req.getSizeInBytes(), std::align_val_t {req.getAlignment()})),
+        AlignedDeleter {req.getAlignment()},
+    };
+    std::pmr::monotonic_buffer_resource pool {
+        exact_buf.get(), req.getSizeInBytes(), std::pmr::null_memory_resource()};
+    options.setMemoryResource(pool);
+
+    {
+        auto created = llog::make_logger(options);
+        ASSERT_TRUE(created.has_value()) << created.error().message();
+        auto logger = std::move(*created);
+        logger.info("exact budget message #{}", 1);
+        logger.requestStop();
+        EXPECT_EQ(logger.drainQueued(), 1u);
+    }
+
+    const std::string content = read_and_remove_file(tmp_path);
+    EXPECT_NE(content.find("exact budget message #1"), std::string::npos);
+}

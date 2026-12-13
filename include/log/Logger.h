@@ -8,13 +8,13 @@
 #include <log/export.h>
 #include <log/options.h>
 #include <log/sinks.h>
+#include <log/utils/SharedHandle.h>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <format>
-#include <memory>
 #include <source_location>
 #include <span>
 #include <string_view>
@@ -26,20 +26,31 @@
 LCF_LOG_EXPORT
 namespace lcf::log {
 
-namespace details { struct LoggerAccess; }
+namespace details {
+struct LoggerImpl;
+struct LoggerAccess;
+} // namespace details
+
+template <>
+struct SharedHandleTraits<details::LoggerImpl>
+{
+    LCF_LOG_API static void addRef(details::LoggerImpl * ptr) noexcept;
+    LCF_LOG_API static void release(details::LoggerImpl * ptr) noexcept;
+};
 
 class Logger
 {
     friend struct details::LoggerAccess;
 public:
-    LCF_LOG_API ~Logger() noexcept;
+    ~Logger() noexcept = default;
     Logger() noexcept = default;
     LCF_LOG_API explicit Logger(std::string_view name, std::vector<AnySink> sinks = {});
-    Logger(const Logger &) = default;
+    Logger(const Logger &) noexcept = default;
     Logger(Logger &&) noexcept = default;
-    Logger & operator=(const Logger &) = default;
+    Logger & operator=(const Logger &) noexcept = default;
     Logger & operator=(Logger &&) noexcept = default;
-    explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
+    explicit operator bool() const noexcept { return static_cast<bool>(m_impl); }
+    bool operator==(const Logger &) const noexcept = default;
 public:
     LCF_LOG_API std::string_view getName() const noexcept;
     LCF_LOG_API void setLevel(Level level) noexcept;
@@ -51,7 +62,6 @@ public:
     LCF_LOG_API ConsoleSink getConsoleSink() const noexcept;
     LCF_LOG_API FileSink getFileSink(std::size_t index = 0) const noexcept;
     LCF_LOG_API std::size_t getFileSinkCount() const noexcept;
-
     LCF_LOG_API void addSink(AnySink sink);
     LCF_LOG_API void clearSinks();
     LCF_LOG_API void flush() noexcept;
@@ -79,48 +89,43 @@ public:
             this->logVFormat(level, fl.getLocation(), fl.getFormatString(), std::make_format_args(args...), TextStyle::eDefault, k_stops);
         }
     }
-
     template <ColorStyle Style = default_style, typename... Args>
     constexpr void trace([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eTrace, Args...>> fl, [[maybe_unused]] Args &&... args)
     {
         if constexpr (is_compiled_level(Level::eTrace)) { this->log<Style, Args...>(Level::eTrace, fl, std::forward<Args>(args)...); }
     }
-
     template <ColorStyle Style = default_style, typename... Args>
     constexpr void debug([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eDebug, Args...>> fl, [[maybe_unused]] Args &&... args)
     {
         if constexpr (is_compiled_level(Level::eDebug)) { this->log<Style, Args...>(Level::eDebug, fl, std::forward<Args>(args)...); }
     }
-
     template <ColorStyle Style = default_style, typename... Args>
     constexpr void info([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eInfo, Args...>> fl, [[maybe_unused]] Args &&... args)
     {
         if constexpr (is_compiled_level(Level::eInfo)) { this->log<Style, Args...>(Level::eInfo, fl, std::forward<Args>(args)...); }
     }
-
     template <ColorStyle Style = default_style, typename... Args>
     constexpr void warn([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eWarn, Args...>> fl, [[maybe_unused]] Args &&... args)
     {
         if constexpr (is_compiled_level(Level::eWarn)) { this->log<Style, Args...>(Level::eWarn, fl, std::forward<Args>(args)...); }
     }
-
     template <ColorStyle Style = default_style, typename... Args>
     constexpr void error([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eError, Args...>> fl, [[maybe_unused]] Args &&... args)
     {
         if constexpr (is_compiled_level(Level::eError)) { this->log<Style, Args...>(Level::eError, fl, std::forward<Args>(args)...); }
     }
-
     template <ColorStyle Style = default_style, typename... Args>
     constexpr void critical([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eCritical, Args...>> fl, [[maybe_unused]] Args &&... args)
     {
         if constexpr (is_compiled_level(Level::eCritical)) { this->log<Style, Args...>(Level::eCritical, fl, std::forward<Args>(args)...); }
     }
 private:
-    struct Impl;
-    explicit Logger(std::shared_ptr<Impl> impl_sp) noexcept : m_impl_sp(std::move(impl_sp)) {}
+    explicit Logger(SharedHandle<details::LoggerImpl> impl) noexcept : m_impl(std::move(impl)) {}
 private:
-    std::shared_ptr<Impl> m_impl_sp {};
+    SharedHandle<details::LoggerImpl> m_impl {};
 };
+
+static_assert(sizeof(Logger) == sizeof(void *));
 
 [[nodiscard]] LCF_LOG_API std::expected<Logger, std::error_code> make_logger(const LogOptions & options = {}) noexcept;
 LCF_LOG_API StorageRequirements get_storage_requirements(const LogOptions & options) noexcept;

@@ -8,10 +8,10 @@
 #include <log/declarations/structs.h>
 #include <log/export.h>
 #include <log/options.h>
+#include <log/utils/SharedHandle.h>
 
 #include <expected>
 #include <functional>
-#include <memory>
 #include <memory_resource>
 #include <string_view>
 #include <system_error>
@@ -20,20 +20,47 @@
 LCF_LOG_EXPORT
 namespace lcf::log {
 
-namespace details { struct SinkAccess; }
+namespace details {
+struct ConsoleSinkImpl;
+struct FileSinkImpl;
+struct CallbackSinkImpl;
+struct SinkAccess;
+} // namespace details
+
+template <>
+struct SharedHandleTraits<details::ConsoleSinkImpl>
+{
+    LCF_LOG_API static void addRef(details::ConsoleSinkImpl * ptr) noexcept;
+    LCF_LOG_API static void release(details::ConsoleSinkImpl * ptr) noexcept;
+};
+
+template <>
+struct SharedHandleTraits<details::FileSinkImpl>
+{
+    LCF_LOG_API static void addRef(details::FileSinkImpl * ptr) noexcept;
+    LCF_LOG_API static void release(details::FileSinkImpl * ptr) noexcept;
+};
+
+template <>
+struct SharedHandleTraits<details::CallbackSinkImpl>
+{
+    LCF_LOG_API static void addRef(details::CallbackSinkImpl * ptr) noexcept;
+    LCF_LOG_API static void release(details::CallbackSinkImpl * ptr) noexcept;
+};
 
 class ConsoleSink
 {
     friend struct details::SinkAccess;
 public:
-    LCF_LOG_API ~ConsoleSink() noexcept;
+    ~ConsoleSink() noexcept = default;
     ConsoleSink() noexcept = default;
     ConsoleSink(const ConsoleSink &) noexcept = default;
     ConsoleSink(ConsoleSink &&) noexcept = default;
     ConsoleSink & operator=(const ConsoleSink &) noexcept = default;
     ConsoleSink & operator=(ConsoleSink &&) noexcept = default;
 public:
-    explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
+    explicit operator bool() const noexcept { return static_cast<bool>(m_impl); }
+    bool operator==(const ConsoleSink &) const noexcept = default;
     LCF_LOG_API AnySink toAnySink() const noexcept;
     LCF_LOG_API void write(const Record & record);
     LCF_LOG_API void flush();
@@ -48,24 +75,24 @@ public:
     LCF_LOG_API ColorMode getColorMode() const noexcept;
     LCF_LOG_API bool isColorEnabled() const noexcept;
 private:
-    struct Impl;
-    explicit ConsoleSink(std::shared_ptr<Impl> impl_sp) noexcept : m_impl_sp(std::move(impl_sp)) {}
+    explicit ConsoleSink(SharedHandle<details::ConsoleSinkImpl> impl) noexcept : m_impl(std::move(impl)) {}
 private:
-    std::shared_ptr<Impl> m_impl_sp;
+    SharedHandle<details::ConsoleSinkImpl> m_impl {};
 };
 
 class FileSink
 {
     friend struct details::SinkAccess;
 public:
-    LCF_LOG_API ~FileSink() noexcept;
+    ~FileSink() noexcept = default;
     FileSink() noexcept = default;
     FileSink(const FileSink &) noexcept = default;
     FileSink(FileSink &&) noexcept = default;
     FileSink & operator=(const FileSink &) noexcept = default;
     FileSink & operator=(FileSink &&) noexcept = default;
 public:
-    explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
+    explicit operator bool() const noexcept { return static_cast<bool>(m_impl); }
+    bool operator==(const FileSink &) const noexcept = default;
     LCF_LOG_API AnySink toAnySink() const noexcept;
     LCF_LOG_API void write(const Record & record);
     LCF_LOG_API void flush();
@@ -80,24 +107,24 @@ public:
     LCF_LOG_API void setFlushOnWrite(bool flush_on_write) noexcept;
     LCF_LOG_API bool isFlushingOnWrite() const noexcept;
 private:
-    struct Impl;
-    explicit FileSink(std::shared_ptr<Impl> impl_sp) noexcept : m_impl_sp(std::move(impl_sp)) {}
+    explicit FileSink(SharedHandle<details::FileSinkImpl> impl) noexcept : m_impl(std::move(impl)) {}
 private:
-    std::shared_ptr<Impl> m_impl_sp;
+    SharedHandle<details::FileSinkImpl> m_impl {};
 };
 
 class CallbackSink
 {
     friend struct details::SinkAccess;
 public:
-    LCF_LOG_API ~CallbackSink() noexcept;
+    ~CallbackSink() noexcept = default;
     CallbackSink() noexcept = default;
     CallbackSink(const CallbackSink &) noexcept = default;
     CallbackSink(CallbackSink &&) noexcept = default;
     CallbackSink & operator=(const CallbackSink &) noexcept = default;
     CallbackSink & operator=(CallbackSink &&) noexcept = default;
 public:
-    explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
+    explicit operator bool() const noexcept { return static_cast<bool>(m_impl); }
+    bool operator==(const CallbackSink &) const noexcept = default;
     LCF_LOG_API AnySink toAnySink() const noexcept;
     LCF_LOG_API void write(const Record & record);
     LCF_LOG_API void flush();
@@ -105,15 +132,17 @@ public:
     LCF_LOG_API Level getLevel() const noexcept;
     LCF_LOG_API bool shouldLog(Level level) const noexcept;
 private:
-    struct Impl;
-    explicit CallbackSink(std::shared_ptr<Impl> impl_sp) noexcept : m_impl_sp(std::move(impl_sp)) {}
+    explicit CallbackSink(SharedHandle<details::CallbackSinkImpl> impl) noexcept : m_impl(std::move(impl)) {}
 private:
-    std::shared_ptr<Impl> m_impl_sp;
+    SharedHandle<details::CallbackSinkImpl> m_impl {};
 };
 
 static_assert(sink_c<ConsoleSink>);
 static_assert(sink_c<FileSink>);
 static_assert(sink_c<CallbackSink>);
+static_assert(sizeof(ConsoleSink) == sizeof(void *));
+static_assert(sizeof(FileSink) == sizeof(void *));
+static_assert(sizeof(CallbackSink) == sizeof(void *));
 
 [[nodiscard]] LCF_LOG_API ConsoleSink make_console_sink(
     const ConsoleSinkOptions & options = {},

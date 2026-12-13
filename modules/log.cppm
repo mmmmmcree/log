@@ -58,6 +58,10 @@ using lcf::log::make_error_code;
 
 using lcf::log::wakeable_c;
 using lcf::log::sink_c;
+using lcf::log::SharedHandleTraits;
+using lcf::log::SharedHandle;
+using lcf::log::DefaultUniqueHandleTraits;
+using lcf::log::UniqueHandle;
 using lcf::log::AnyWakeableRef;
 using lcf::log::AnySink;
 
