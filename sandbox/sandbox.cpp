@@ -4,14 +4,13 @@ namespace llog = lcf::log;
 
 int main()
 {
-    llog::LogGuard guard;
-
     llog::LogOptions options;
     options
         .setLoggerName("sandbox")
         .setLevel(llog::Level::eTrace);
-    if (const auto ec = llog::configure(options)) {
-        llog::error("Failed to configure log: {}", ec.message());
+    auto log_guard = llog::configure(options);
+    if (not log_guard) {
+        llog::error("Failed to configure log: {}", log_guard.error().message());
         return 1;
     }
 

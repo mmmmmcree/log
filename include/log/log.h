@@ -22,6 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <system_error>
 #include <type_traits>
 #include <utility>
@@ -30,7 +31,7 @@ LCF_LOG_EXPORT
 namespace lcf::log {
 
 LCF_LOG_API int version() noexcept;
-LCF_LOG_API std::error_code configure(const LogOptions & options = {}) noexcept;
+[[nodiscard]] LCF_LOG_API std::expected<LogGuard, std::error_code> configure(const LogOptions & options = {}) noexcept;
 LCF_LOG_API void shutdown() noexcept;
 LCF_LOG_API bool is_configured() noexcept;
 LCF_LOG_API Logger & default_logger();

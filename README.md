@@ -59,9 +59,9 @@ int main()
     std::pmr::monotonic_buffer_resource pool {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(pool);
 
-    lcf::log::LogGuard guard; // shuts down before pool is destroyed
-    if (const auto ec = lcf::log::configure(options)) {
-        lcf::log::error("Failed to configure log: {}", ec.message());
+    auto guard = lcf::log::configure(options); // shuts down before pool is destroyed
+    if (not guard) {
+        lcf::log::error("Failed to configure log: {}", guard.error().message());
         return 1;
     }
 

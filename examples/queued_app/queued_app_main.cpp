@@ -7,7 +7,6 @@
 #include <atomic>
 #include <cstddef>
 #include <memory_resource>
-#include <optional>
 #include <semaphore>
 #include <thread>
 #include <utility>
@@ -41,12 +40,6 @@ private:
 
 int main()
 {
-    // Declare fixed PMR backing storage BEFORE LogGuard so shutdown() releases
-    // persistent Logger/Sink allocations before monotonic_buffer_resource is destroyed.
-    std::vector<std::byte> fixed_storage;
-    std::optional<std::pmr::monotonic_buffer_resource> fixed_pool;
-    llog::LogGuard guard;
-
     auto theme = llog::presets::make_neon_prism_theme();
     theme.setRainbowQuotedStrings(true);
 
@@ -60,8 +53,9 @@ int main()
             .setTarget(llog::ConsoleTarget::eStdout)
             .setColorMode(llog::ColorMode::eAuto)
             .setSectionEnabled(llog::SectionKind::eSourceLocation, true));
-    if (const auto ec = llog::configure(sync_options)) {
-        llog::error("Failed to configure sync log: {}", ec.message());
+    auto sync_guard = llog::configure(sync_options);
+    if (not sync_guard) {
+        llog::error("Failed to configure sync log: {}", sync_guard.error().message());
         return 1;
     }
 
@@ -105,11 +99,13 @@ int main()
             .setColorMode(llog::ColorMode::eAuto));
 
     const llog::StorageRequirements req = llog::get_storage_requirements(queued_options);
-    fixed_storage.resize(req.getSizeInBytes() + req.getAlignment());
-    fixed_pool.emplace(fixed_storage.data(), fixed_storage.size(), std::pmr::null_memory_resource());
-    queued_options.setMemoryResource(*fixed_pool);
-    if (const auto ec = llog::configure(queued_options)) {
-        llog::error("Failed to configure queued log: {}", ec.message());
+    std::vector<std::byte> fixed_storage(req.getSizeInBytes() + req.getAlignment());
+    std::pmr::monotonic_buffer_resource fixed_pool {
+        fixed_storage.data(), fixed_storage.size(), std::pmr::null_memory_resource()};
+    queued_options.setMemoryResource(fixed_pool);
+    auto queued_guard = llog::configure(queued_options);
+    if (not queued_guard) {
+        llog::error("Failed to configure queued log: {}", queued_guard.error().message());
         return 1;
     }
 

@@ -4,8 +4,6 @@ namespace llog = lcf::log;
 
 int main()
 {
-    llog::LogGuard guard;
-
     auto theme = llog::presets::make_neon_prism_theme();
     theme.setRainbowQuotedStrings(true);
 
@@ -17,8 +15,9 @@ int main()
         .setConsoleOptions(llog::ConsoleSinkOptions {}
             .setSectionEnabled(llog::SectionKind::eSourceLocation, true));
 
-    if (const auto ec = llog::configure(options)) {
-        llog::error("Failed to configure log: {}", ec.message());
+    auto log_guard = llog::configure(options);
+    if (not log_guard) {
+        llog::error("Failed to configure log: {}", log_guard.error().message());
         return 1;
     }
 

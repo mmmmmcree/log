@@ -2,12 +2,23 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <utility>
 #include <vector>
 
 namespace lcf::log {
+
+namespace details {
+
+struct LogGuardAccess
+{
+    static LogGuard create(std::uint64_t generation) noexcept { return LogGuard {generation}; }
+};
+
+} // namespace details
 
 namespace {
 
@@ -32,15 +43,19 @@ public:
     GlobalRegistry(const GlobalRegistry &) = delete;
     GlobalRegistry & operator=(const GlobalRegistry &) = delete;
 public:
-    std::error_code configure(const LogOptions & options) noexcept;
-    void shutdown() noexcept;
+    std::expected<LogGuard, std::error_code> configure(const LogOptions & options) noexcept;
+    void shutdown() noexcept { this->shutdownImpl(std::nullopt); }
+    void shutdownIfGeneration(std::uint64_t expected_generation) noexcept;
     bool isConfigured() const noexcept { return m_configured.load(std::memory_order_acquire); }
     Logger & defaultLogger();
     Logger acquireLogger();
 private:
+    void shutdownImpl(std::optional<std::uint64_t> expected_generation) noexcept;
+private:
     std::mutex m_mutex {};
     std::unique_ptr<Logger> m_logger_up {};
     std::vector<std::unique_ptr<Logger>> m_retired {};
+    std::atomic<std::uint64_t> m_generation {0u};
     std::atomic<bool> m_configured {false};
 };
 
@@ -48,11 +63,15 @@ GlobalRegistry & global_registry();
 
 } // namespace
 
-LogGuard::~LogGuard() noexcept { shutdown(); }
+void LogGuard::reset() noexcept
+{
+    const std::uint64_t generation = std::exchange(m_generation, 0u);
+    if (generation != 0u) { global_registry().shutdownIfGeneration(generation); }
+}
 
 int version() noexcept { return k_library_version; }
 
-std::error_code configure(const LogOptions & options) noexcept { return global_registry().configure(options); }
+std::expected<LogGuard, std::error_code> configure(const LogOptions & options) noexcept { return global_registry().configure(options); }
 void shutdown() noexcept { global_registry().shutdown(); }
 bool is_configured() noexcept { return global_registry().isConfigured(); }
 Logger & default_logger() { return global_registry().defaultLogger(); }
@@ -72,13 +91,14 @@ std::uint64_t get_dropped_count() noexcept { return global_registry().acquireLog
 
 namespace {
 
-std::error_code GlobalRegistry::configure(const LogOptions & options) noexcept
+std::expected<LogGuard, std::error_code> GlobalRegistry::configure(const LogOptions & options) noexcept
 {
     try {
         auto created = make_logger(options);
-        if (not created) { return created.error(); }
+        if (not created) { return std::unexpected(created.error()); }
         auto next_up = std::make_unique<Logger>(std::move(*created));
         Logger previous_handle {};
+        std::uint64_t generation = 0u;
         {
             std::scoped_lock lock {m_mutex};
             if (m_logger_up) {
@@ -87,24 +107,35 @@ std::error_code GlobalRegistry::configure(const LogOptions & options) noexcept
                 m_retired.push_back(std::move(m_logger_up));
             }
             m_logger_up = std::move(next_up);
+            generation = m_generation.fetch_add(1u, std::memory_order_acq_rel) + 1u;
             m_configured.store(true, std::memory_order_release);
         }
         retire_logger(previous_handle);
-        return {};
+        return details::LogGuardAccess::create(generation);
     } catch (const std::bad_alloc &) {
-        return make_error_code(errc::out_of_memory);
+        return std::unexpected(make_error_code(errc::out_of_memory));
     } catch (...) {
-        return make_error_code(errc::unexpected_exception);
+        return std::unexpected(make_error_code(errc::unexpected_exception));
     }
 }
 
-void GlobalRegistry::shutdown() noexcept
+void GlobalRegistry::shutdownIfGeneration(std::uint64_t expected_generation) noexcept
+{
+    if (m_generation.load(std::memory_order_acquire) != expected_generation) { return; }
+    this->shutdownImpl(expected_generation);
+}
+
+void GlobalRegistry::shutdownImpl(std::optional<std::uint64_t> expected_generation) noexcept
 {
     auto replacement_up = make_default_logger_up();
     std::unique_ptr<Logger> current_up {};
     std::vector<std::unique_ptr<Logger>> retired {};
     {
         std::scoped_lock lock {m_mutex};
+        if (expected_generation.has_value() and m_generation.load(std::memory_order_relaxed) != *expected_generation) {
+            return;
+        }
+        m_generation.fetch_add(1u, std::memory_order_release);
         current_up = std::move(m_logger_up);
         retired.swap(m_retired);
         m_logger_up = std::move(replacement_up);

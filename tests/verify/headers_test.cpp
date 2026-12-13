@@ -592,27 +592,79 @@ TEST(Module, ConfigureAppliesGloballyAndRejectsInvalidOptions)
 {
     llog::LogOptions bad;
     bad.setDispatchMode(llog::DispatchMode::eQueued).setQueueCapacity(0).disableConsole();
-    const auto bad_ec = llog::configure(std::move(bad));
-    EXPECT_EQ(bad_ec, llog::errc::invalid_queue_capacity);
+    auto bad_res = llog::configure(std::move(bad));
+    ASSERT_FALSE(bad_res.has_value());
+    EXPECT_EQ(bad_res.error(), llog::errc::invalid_queue_capacity);
 
     std::vector<std::string> messages;
     auto sink = llog::make_callback_sink([&](const llog::Record & rec) {
         messages.emplace_back(rec.m_message);
     });
 
-    llog::LogOptions good;
-    good.setLoggerName("global_app")
-        .setLevel(llog::Level::eWarn)
-        .disableConsole()
-        .addSink(sink);
-    ASSERT_FALSE(static_cast<bool>(llog::configure(std::move(good))));
+    {
+        llog::LogOptions good;
+        good.setLoggerName("global_app")
+            .setLevel(llog::Level::eWarn)
+            .disableConsole()
+            .addSink(sink);
+        auto guard_res = llog::configure(std::move(good));
+        ASSERT_TRUE(guard_res.has_value()) << guard_res.error().message();
+        EXPECT_TRUE(static_cast<bool>(*guard_res));
+        EXPECT_TRUE(llog::is_configured());
+
+        llog::info("filtered out");
+        llog::warn<llog::rainbow>("kept {}", 1);
+        EXPECT_EQ(messages.size(), 1u);
+        EXPECT_EQ(messages[0], "kept 1");
+    }
+    EXPECT_FALSE(llog::is_configured());
+}
+
+TEST(Module, LogGuardMoveResetReleaseAndGenerationIsolation)
+{
+    llog::LogGuard empty_guard {};
+    EXPECT_FALSE(static_cast<bool>(empty_guard));
+
+    // Move transfer + explicit reset
+    {
+        auto first = llog::configure(llog::LogOptions {}.setLoggerName("g1").disableConsole());
+        ASSERT_TRUE(first.has_value());
+        llog::LogGuard moved = std::move(*first);
+        EXPECT_FALSE(static_cast<bool>(*first));
+        EXPECT_TRUE(static_cast<bool>(moved));
+        EXPECT_TRUE(llog::is_configured());
+
+        moved.reset();
+        EXPECT_FALSE(static_cast<bool>(moved));
+        EXPECT_FALSE(llog::is_configured());
+    }
+
+    // Reconfigure supersedes older guard: old guard destruction must NOT shut down newer logger
+    {
+        auto old_res = llog::configure(llog::LogOptions {}.setLoggerName("old").disableConsole());
+        ASSERT_TRUE(old_res.has_value());
+        auto old_guard = std::move(*old_res);
+
+        auto new_res = llog::configure(llog::LogOptions {}.setLoggerName("new").disableConsole());
+        ASSERT_TRUE(new_res.has_value());
+        auto new_guard = std::move(*new_res);
+
+        old_guard.reset();
+        EXPECT_TRUE(llog::is_configured());
+        EXPECT_EQ(llog::default_logger().getName(), "new");
+
+        new_guard.reset();
+        EXPECT_FALSE(llog::is_configured());
+    }
+
+    // Release disarms automatic scope-exit shutdown until explicit shutdown()
+    {
+        auto released_res = llog::configure(llog::LogOptions {}.setLoggerName("released").disableConsole());
+        ASSERT_TRUE(released_res.has_value());
+        released_res->release();
+        EXPECT_FALSE(static_cast<bool>(*released_res));
+    }
     EXPECT_TRUE(llog::is_configured());
-
-    llog::info("filtered out");
-    llog::warn<llog::rainbow>("kept {}", 1);
-    EXPECT_EQ(messages.size(), 1u);
-    EXPECT_EQ(messages[0], "kept 1");
-
     llog::shutdown();
     EXPECT_FALSE(llog::is_configured());
 }
