@@ -1,6 +1,6 @@
-#include "library_under_test.h"
-#include "network_module.h"
-#include "worker_module.h"
+#include <log/log.h>
+#include "modules/network_module.h"
+#include "modules/worker_module.h"
 
 #include <algorithm>
 #include <array>

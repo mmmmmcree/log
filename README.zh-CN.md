@@ -24,19 +24,18 @@
 ## 构建与运行
 
 ```powershell
-cmake --preset gcc
-cmake --build build/gcc --config Debug
-.\build\gcc\tests\sandbox\Debug\log_sandbox.exe
+cmake --preset clang
+cmake --build --preset clang-debug --target log_examples log_sandbox
+.\build\clang\examples\basic\Debug\log_example_basic.exe
+.\build\clang\examples\queued_app\Debug\log_example_queued_app.exe
+.\build\clang\sandbox\Debug\log_sandbox.exe
 ```
 
-运行 Debug 与 Release 验证及 Sandbox 测试：
+运行 Debug 与 Release 验证测试：
 
 ```powershell
-cmake --build build/gcc --config Debug --target log_verify_run
-ctest --test-dir build/gcc -C Debug --output-on-failure
-
-cmake --build build/gcc --config Release --target log log_sandbox log_verify_run
-ctest --test-dir build/gcc -C Release --output-on-failure
+ctest --preset clang-debug --output-on-failure
+ctest --preset clang-release --output-on-failure
 ```
 
 ## 快速示例

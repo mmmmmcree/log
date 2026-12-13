@@ -20,19 +20,18 @@ Standalone C++23 compiled logging library (`lcf::log`, CMake target `LCFLog::log
 ## Build & Run
 
 ```powershell
-cmake --preset gcc
-cmake --build build/gcc --config Debug
-.\build\gcc\tests\sandbox\Debug\log_sandbox.exe
+cmake --preset clang
+cmake --build --preset clang-debug --target log_examples log_sandbox
+.\build\clang\examples\basic\Debug\log_example_basic.exe
+.\build\clang\examples\queued_app\Debug\log_example_queued_app.exe
+.\build\clang\sandbox\Debug\log_sandbox.exe
 ```
 
-Run verification & sandbox tests (Debug and Release):
+Run verification tests (Debug and Release):
 
 ```powershell
-cmake --build build/gcc --config Debug --target log_verify_run
-ctest --test-dir build/gcc -C Debug --output-on-failure
-
-cmake --build build/gcc --config Release --target log log_sandbox log_verify_run
-ctest --test-dir build/gcc -C Release --output-on-failure
+ctest --preset clang-debug --output-on-failure
+ctest --preset clang-release --output-on-failure
 ```
 
 ## Quick Example
