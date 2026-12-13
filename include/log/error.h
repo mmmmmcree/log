@@ -21,9 +21,9 @@ enum class errc : int
     unexpected_exception,
 };
 
-[[nodiscard]] LCF_LOG_API const std::error_category & log_category() noexcept;
+LCF_LOG_API const std::error_category & log_category() noexcept;
 
-[[nodiscard]] inline std::error_code make_error_code(errc code) noexcept
+inline std::error_code make_error_code(errc code) noexcept
 { return {std::to_underlying(code), log_category()}; }
 
 } // namespace lcf::log

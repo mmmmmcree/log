@@ -22,21 +22,21 @@ namespace lcf::log {
 
 struct Rgb
 {
-    [[nodiscard]] constexpr std::uint8_t getR() const noexcept { return m_r; }
-    [[nodiscard]] constexpr std::uint8_t getG() const noexcept { return m_g; }
-    [[nodiscard]] constexpr std::uint8_t getB() const noexcept { return m_b; }
-    [[nodiscard]] constexpr std::uint32_t toHex() const noexcept
+    constexpr std::uint8_t getR() const noexcept { return m_r; }
+    constexpr std::uint8_t getG() const noexcept { return m_g; }
+    constexpr std::uint8_t getB() const noexcept { return m_b; }
+    constexpr std::uint32_t toHex() const noexcept
     {
         return (static_cast<std::uint32_t>(m_r) << 16) | (static_cast<std::uint32_t>(m_g) << 8) | static_cast<std::uint32_t>(m_b);
     }
-    [[nodiscard]] constexpr bool operator==(const Rgb &) const noexcept = default;
+    constexpr bool operator==(const Rgb &) const noexcept = default;
 
     std::uint8_t m_r = 255;
     std::uint8_t m_g = 255;
     std::uint8_t m_b = 255;
 };
 
-[[nodiscard]] constexpr Rgb rgb(std::uint32_t hex) noexcept
+constexpr Rgb rgb(std::uint32_t hex) noexcept
 {
     return Rgb {static_cast<std::uint8_t>((hex >> 16) & 0xFFu), static_cast<std::uint8_t>((hex >> 8) & 0xFFu), static_cast<std::uint8_t>(hex & 0xFFu)};
 }
@@ -75,14 +75,14 @@ struct ColorStyle
         std::ranges::copy(stops, m_stops.begin());
     }
 
-    [[nodiscard]] constexpr TextStyle getStyle() const noexcept { return m_style; }
-    [[nodiscard]] constexpr std::size_t getStopCount() const noexcept { return m_stop_count; }
-    [[nodiscard]] constexpr bool hasCustomStops() const noexcept { return m_stop_count > 0; }
-    [[nodiscard]] constexpr std::span<const Rgb> getStops() const noexcept { return {m_stops.data(), m_stop_count}; }
+    constexpr TextStyle getStyle() const noexcept { return m_style; }
+    constexpr std::size_t getStopCount() const noexcept { return m_stop_count; }
+    constexpr bool hasCustomStops() const noexcept { return m_stop_count > 0; }
+    constexpr std::span<const Rgb> getStops() const noexcept { return {m_stops.data(), m_stop_count}; }
 
     template <std::size_t N>
     requires (N <= k_max_stops)
-    [[nodiscard]] consteval std::array<Rgb, N> toArray() const noexcept
+    consteval std::array<Rgb, N> toArray() const noexcept
     {
         std::array<Rgb, N> out {};
         std::ranges::copy_n(m_stops.begin(), N, out.begin());
@@ -99,7 +99,7 @@ using Palette = std::vector<Rgb>;
 struct StorageRequirements
 {
     template <typename Value>
-    [[nodiscard]] static constexpr StorageRequirements for_type(std::size_t count = 1) noexcept
+    static constexpr StorageRequirements for_type(std::size_t count = 1) noexcept
     { return count ? StorageRequirements {sizeof(Value) * count, alignof(Value)} : StorageRequirements {}; }
 
     constexpr StorageRequirements & operator+=(StorageRequirements right) noexcept
@@ -111,16 +111,16 @@ struct StorageRequirements
         m_alignment = std::max(m_alignment, alignment);
         return *this;
     }
-    [[nodiscard]] constexpr std::size_t getSizeInBytes() const noexcept { return m_size_in_bytes; }
-    [[nodiscard]] constexpr std::size_t getAlignment() const noexcept { return m_alignment; }
-    [[nodiscard]] constexpr bool isEmpty() const noexcept { return m_size_in_bytes == 0u; }
-    [[nodiscard]] constexpr bool operator==(const StorageRequirements &) const noexcept = default;
+    constexpr std::size_t getSizeInBytes() const noexcept { return m_size_in_bytes; }
+    constexpr std::size_t getAlignment() const noexcept { return m_alignment; }
+    constexpr bool isEmpty() const noexcept { return m_size_in_bytes == 0u; }
+    constexpr bool operator==(const StorageRequirements &) const noexcept = default;
 
     std::size_t m_size_in_bytes = 0;
     std::size_t m_alignment = 1;
 };
 
-[[nodiscard]] constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept
+constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept
 { return left += right; }
 
 // Styling is deferred to terminal sinks so file/structured sinks receive unstyled UTF-8.
@@ -128,14 +128,14 @@ struct Record
 {
     using clock_t = std::chrono::system_clock;
 
-    [[nodiscard]] constexpr clock_t::time_point getTimestamp() const noexcept { return m_timestamp; }
-    [[nodiscard]] constexpr Level getLevel() const noexcept { return m_level; }
-    [[nodiscard]] constexpr std::string_view getLoggerName() const noexcept { return m_logger_name; }
-    [[nodiscard]] constexpr std::string_view getMessage() const noexcept { return m_message; }
-    [[nodiscard]] constexpr const std::source_location & getLocation() const noexcept { return m_location; }
-    [[nodiscard]] constexpr std::uint64_t getThreadId() const noexcept { return m_thread_id; }
-    [[nodiscard]] constexpr TextStyle getStyle() const noexcept { return m_style; }
-    [[nodiscard]] constexpr std::span<const Rgb> getCustomPalette() const noexcept { return m_custom_palette; }
+    constexpr clock_t::time_point getTimestamp() const noexcept { return m_timestamp; }
+    constexpr Level getLevel() const noexcept { return m_level; }
+    constexpr std::string_view getLoggerName() const noexcept { return m_logger_name; }
+    constexpr std::string_view getMessage() const noexcept { return m_message; }
+    constexpr const std::source_location & getLocation() const noexcept { return m_location; }
+    constexpr std::uint64_t getThreadId() const noexcept { return m_thread_id; }
+    constexpr TextStyle getStyle() const noexcept { return m_style; }
+    constexpr std::span<const Rgb> getCustomPalette() const noexcept { return m_custom_palette; }
 
     clock_t::time_point m_timestamp {};
     Level m_level = Level::eInfo;
@@ -155,8 +155,8 @@ struct FormatLocation
     consteval FormatLocation(const S & format_str, std::source_location location = std::source_location::current()) :
         m_format(format_str), m_location(location) {}
 
-    [[nodiscard]] constexpr std::string_view getFormatString() const noexcept { return m_format.get(); }
-    [[nodiscard]] constexpr const std::source_location & getLocation() const noexcept { return m_location; }
+    constexpr std::string_view getFormatString() const noexcept { return m_format.get(); }
+    constexpr const std::source_location & getLocation() const noexcept { return m_location; }
 
     std::format_string<Args...> m_format;
     std::source_location m_location;

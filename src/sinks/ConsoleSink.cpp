@@ -13,9 +13,9 @@ namespace lcf::log {
 
 namespace {
 
-[[nodiscard]] constexpr platform::ConsoleStream to_platform_stream(ConsoleTarget target) noexcept;
-[[nodiscard]] Theme resolve_theme(const ConsoleSinkOptions & options);
-[[nodiscard]] FormatOptions resolve_format(const ConsoleSinkOptions & options);
+constexpr platform::ConsoleStream to_platform_stream(ConsoleTarget target) noexcept;
+Theme resolve_theme(const ConsoleSinkOptions & options);
+FormatOptions resolve_format(const ConsoleSinkOptions & options);
 
 } // namespace
 
@@ -47,14 +47,14 @@ public:
         platform::flush_console(m_stream);
     }
     void setLevel(Level level) noexcept { m_filter.setLevel(level); }
-    [[nodiscard]] Level getLevel() const noexcept { return m_filter.getLevel(); }
-    [[nodiscard]] bool shouldLog(Level level) const noexcept { return m_filter.shouldLog(level); }
+    Level getLevel() const noexcept { return m_filter.getLevel(); }
+    bool shouldLog(Level level) const noexcept { return m_filter.shouldLog(level); }
     void setTheme(const Theme & theme)
     {
         std::scoped_lock lock {m_mutex};
         m_theme = details::PmrTheme::from_theme(theme, *m_resource_p);
     }
-    [[nodiscard]] Theme getTheme() const
+    Theme getTheme() const
     {
         std::scoped_lock lock {m_mutex};
         return m_theme.toTheme();
@@ -64,7 +64,7 @@ public:
         std::scoped_lock lock {m_mutex};
         m_buffers.setFormat(format, *m_resource_p);
     }
-    [[nodiscard]] FormatOptions getFormat() const
+    FormatOptions getFormat() const
     {
         std::scoped_lock lock {m_mutex};
         return m_buffers.toFormatOptions();
@@ -75,8 +75,8 @@ public:
         m_color_mode.store(std::to_underlying(mode), std::memory_order_relaxed);
         this->updateColorStateLocked();
     }
-    [[nodiscard]] ColorMode getColorMode() const noexcept { return static_cast<ColorMode>(m_color_mode.load(std::memory_order_relaxed)); }
-    [[nodiscard]] bool isColorEnabled() const noexcept { return m_color_enabled.load(std::memory_order_relaxed); }
+    ColorMode getColorMode() const noexcept { return static_cast<ColorMode>(m_color_mode.load(std::memory_order_relaxed)); }
+    bool isColorEnabled() const noexcept { return m_color_enabled.load(std::memory_order_relaxed); }
 private:
     void updateColorStateLocked() noexcept
     {

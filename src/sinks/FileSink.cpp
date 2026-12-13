@@ -20,8 +20,8 @@ namespace {
 
 namespace stdr = std::ranges;
 
-[[nodiscard]] std::filesystem::path utf8_to_fs_path(std::string_view utf8);
-[[nodiscard]] FormatOptions resolve_format(const FileSinkOptions & options);
+std::filesystem::path utf8_to_fs_path(std::string_view utf8);
+FormatOptions resolve_format(const FileSinkOptions & options);
 
 } // namespace
 
@@ -57,23 +57,23 @@ public:
         m_dirty = false;
     }
     void setLevel(Level level) noexcept { m_filter.setLevel(level); }
-    [[nodiscard]] Level getLevel() const noexcept { return m_filter.getLevel(); }
-    [[nodiscard]] bool shouldLog(Level level) const noexcept { return m_filter.shouldLog(level); }
-    [[nodiscard]] std::string_view getPath() const noexcept { return {m_path.data(), m_path.size()}; }
+    Level getLevel() const noexcept { return m_filter.getLevel(); }
+    bool shouldLog(Level level) const noexcept { return m_filter.shouldLog(level); }
+    std::string_view getPath() const noexcept { return {m_path.data(), m_path.size()}; }
     void setFormat(const FormatOptions & format)
     {
         std::scoped_lock lock {m_mutex};
         m_buffers.setFormat(format, *m_resource_p);
     }
-    [[nodiscard]] FormatOptions getFormat() const
+    FormatOptions getFormat() const
     {
         std::scoped_lock lock {m_mutex};
         return m_buffers.toFormatOptions();
     }
     void setFlushLevel(Level level) noexcept { m_flush_level.store(std::to_underlying(level), std::memory_order_relaxed); }
-    [[nodiscard]] Level getFlushLevel() const noexcept { return static_cast<Level>(m_flush_level.load(std::memory_order_relaxed)); }
+    Level getFlushLevel() const noexcept { return static_cast<Level>(m_flush_level.load(std::memory_order_relaxed)); }
     void setFlushOnWrite(bool flush_on_write) noexcept { this->setFlushLevel(flush_on_write ? Level::eTrace : Level::eOff); }
-    [[nodiscard]] bool isFlushingOnWrite() const noexcept { return this->getFlushLevel() == Level::eTrace; }
+    bool isFlushingOnWrite() const noexcept { return this->getFlushLevel() == Level::eTrace; }
 private:
     mutable std::mutex m_mutex {};
     std::pmr::memory_resource * m_resource_p = nullptr;

@@ -20,30 +20,30 @@ struct ConsoleProbeResult
     std::string_view m_term {};
 };
 
-[[nodiscard]] constexpr int resolve_fd(ConsoleStream stream) noexcept
+constexpr int resolve_fd(ConsoleStream stream) noexcept
 {
     return stream == ConsoleStream::eStderr ? STDERR_FILENO : STDOUT_FILENO;
 }
 
-[[nodiscard]] inline std::string_view get_env_view(const char * name) noexcept
+inline std::string_view get_env_view(const char * name) noexcept
 {
     const char * value_p = std::getenv(name);
     return value_p ? std::string_view {value_p} : std::string_view {};
 }
 
 // ASCII bit-hack: setting bit 5 (0x20) folds 'A'..'Z' into 'a'..'z' using a single unsigned range test.
-[[nodiscard]] constexpr char ascii_lower(char ch) noexcept
+constexpr char ascii_lower(char ch) noexcept
 {
     const auto u = static_cast<unsigned char>(ch);
     return static_cast<char>(u | (static_cast<unsigned char>(u - 'A') <= 25u ? 0x20u : 0u));
 }
 
-[[nodiscard]] constexpr bool contains_ci(std::string_view haystack, std::string_view needle) noexcept
+constexpr bool contains_ci(std::string_view haystack, std::string_view needle) noexcept
 {
     return not needle.empty() and not stdr::search(haystack, needle, {}, ascii_lower, ascii_lower).empty();
 }
 
-[[nodiscard]] inline ConsoleProbeResult probe_console_common(ConsoleStream stream) noexcept
+inline ConsoleProbeResult probe_console_common(ConsoleStream stream) noexcept
 {
     ConsoleProbeResult result {};
     if (::isatty(resolve_fd(stream)) != 1) { return result; }
@@ -81,7 +81,7 @@ inline void write_console_common(ConsoleStream stream, std::string_view utf8_tex
     }
 }
 
-[[nodiscard]] inline LocalDateTime to_local_time_common(std::chrono::system_clock::time_point tp) noexcept
+inline LocalDateTime to_local_time_common(std::chrono::system_clock::time_point tp) noexcept
 {
     using namespace std::chrono;
     const auto ms_tp = floor<milliseconds>(tp);

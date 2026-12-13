@@ -15,9 +15,9 @@ namespace lcf::log::platform {
 
 namespace {
 
-[[nodiscard]] HANDLE resolve_handle(ConsoleStream stream) noexcept;
-[[nodiscard]] std::wstring get_env_wide(const wchar_t * name) noexcept;
-[[nodiscard]] bool is_win10_truecolor_build() noexcept;
+HANDLE resolve_handle(ConsoleStream stream) noexcept;
+std::wstring get_env_wide(const wchar_t * name) noexcept;
+bool is_win10_truecolor_build() noexcept;
 void write_bytes_all(HANDLE handle, std::string_view data) noexcept;
 void write_wide_all(HANDLE handle, std::wstring_view data) noexcept;
 

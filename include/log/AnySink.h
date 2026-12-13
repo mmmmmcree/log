@@ -55,11 +55,11 @@ public:
         m_vtable_p = &vtable_for<SinkT>();
     }
 public:
-    [[nodiscard]] explicit operator bool() const noexcept { return m_storage_sp != nullptr and m_vtable_p != nullptr; }
-    [[nodiscard]] bool operator==(const AnySink &) const noexcept = default;
+    explicit operator bool() const noexcept { return m_storage_sp != nullptr and m_vtable_p != nullptr; }
+    bool operator==(const AnySink &) const noexcept = default;
     void write(const Record & record) const { if (m_vtable_p) { m_vtable_p->m_write_f(m_storage_sp.get(), record); } }
     void flush() const { if (m_vtable_p) { m_vtable_p->m_flush_f(m_storage_sp.get()); } }
-    [[nodiscard]] bool shouldLog(Level level) const noexcept { return m_vtable_p ? m_vtable_p->m_should_log_f(m_storage_sp.get(), level) : false; }
+    bool shouldLog(Level level) const noexcept { return m_vtable_p ? m_vtable_p->m_should_log_f(m_storage_sp.get(), level) : false; }
 private:
     template <sink_c T>
     static const VTable & vtable_for() noexcept

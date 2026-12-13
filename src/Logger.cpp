@@ -25,10 +25,10 @@ namespace stdr = std::ranges;
 constexpr std::size_t k_stack_format_cap = 1024u;
 constexpr std::size_t k_inline_sink_snapshot_cap = 8u;
 
-[[nodiscard]] ConsoleSinkOptions resolve_console_options(const LogOptions & options);
-[[nodiscard]] FileSinkOptions resolve_file_options(const LogOptions & options, const FileSinkOptions & raw_options);
-[[nodiscard]] std::size_t compute_effective_batch_capacity(const LogOptions & options) noexcept;
-[[nodiscard]] std::size_t compute_effective_sink_capacity(const LogOptions & options) noexcept;
+ConsoleSinkOptions resolve_console_options(const LogOptions & options);
+FileSinkOptions resolve_file_options(const LogOptions & options, const FileSinkOptions & raw_options);
+std::size_t compute_effective_batch_capacity(const LogOptions & options) noexcept;
+std::size_t compute_effective_sink_capacity(const LogOptions & options) noexcept;
 
 } // namespace
 
@@ -68,15 +68,15 @@ struct Logger::Impl
         AnyWakeableRef m_wake_target {};
     };
 public:
-    [[nodiscard]] static StorageRequirements storage_requirements(const LogOptions & options) noexcept;
-    [[nodiscard]] static std::expected<std::shared_ptr<Impl>, std::error_code> create(const LogOptions & options) noexcept;
+    static StorageRequirements storage_requirements(const LogOptions & options) noexcept;
+    static std::expected<std::shared_ptr<Impl>, std::error_code> create(const LogOptions & options) noexcept;
 public:
     Impl(std::pmr::memory_resource & resource, Config cfg);
     Impl(const Impl &) = delete;
     Impl & operator=(const Impl &) = delete;
     ~Impl() noexcept;
 public:
-    [[nodiscard]] Record makeRecord(Level level, std::string_view message, std::source_location location, TextStyle style, std::span<const Rgb> custom_palette) const noexcept;
+    Record makeRecord(Level level, std::string_view message, std::source_location location, TextStyle style, std::span<const Rgb> custom_palette) const noexcept;
     void flush() noexcept;
     void submit(const Record & record) noexcept;
     std::size_t dispatchQueued(std::size_t max_count) noexcept;
@@ -89,8 +89,8 @@ private:
     void writeSlotLocked(std::size_t slot_index, const Record & record) noexcept;
     void pushSlotLocked(const Record & record) noexcept;
     void overwriteOldestLocked(const Record & record) noexcept;
-    [[nodiscard]] EnqueueResult tryEnqueue(const Record & record) noexcept;
-    [[nodiscard]] std::size_t popBatch(std::size_t chunk_limit) noexcept;
+    EnqueueResult tryEnqueue(const Record & record) noexcept;
+    std::size_t popBatch(std::size_t chunk_limit) noexcept;
 public:
     std::pmr::memory_resource * m_resource_p = nullptr;
     std::pmr::string m_name;
@@ -568,14 +568,14 @@ namespace details {
 
 struct LoggerAccess
 {
-    [[nodiscard]] static std::expected<Logger, std::error_code> create(const LogOptions & options) noexcept
+    static std::expected<Logger, std::error_code> create(const LogOptions & options) noexcept
     {
         auto impl_result = Logger::Impl::create(options);
         if (not impl_result) { return std::unexpected(impl_result.error()); }
         return Logger {std::move(*impl_result)};
     }
 
-    [[nodiscard]] static StorageRequirements storage_requirements(const LogOptions & options) noexcept
+    static StorageRequirements storage_requirements(const LogOptions & options) noexcept
     {
         return Logger::Impl::storage_requirements(options);
     }

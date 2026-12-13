@@ -34,42 +34,42 @@ inline constexpr std::size_t k_min_line_bytes = 32u;
 inline constexpr std::size_t k_min_section_message_bytes = 64u;
 inline constexpr std::size_t k_section_extra_bytes = 256u;
 
-[[nodiscard]] constexpr std::size_t effective_line_buffer_bytes(std::size_t max_line_bytes) noexcept
+constexpr std::size_t effective_line_buffer_bytes(std::size_t max_line_bytes) noexcept
 {
     return std::max(max_line_bytes, k_min_line_bytes);
 }
 
-[[nodiscard]] constexpr std::size_t effective_section_buffer_bytes(std::size_t max_message_bytes) noexcept
+constexpr std::size_t effective_section_buffer_bytes(std::size_t max_message_bytes) noexcept
 {
     return std::max(max_message_bytes, k_min_section_message_bytes) + k_section_extra_bytes;
 }
 
 template <typename T>
-[[nodiscard]] constexpr StorageRequirements storage_for_shared() noexcept
+constexpr StorageRequirements storage_for_shared() noexcept
 {
     return StorageRequirements {sizeof(T) + k_shared_ctrl_overhead, alignof(std::max_align_t)};
 }
 
-[[nodiscard]] constexpr StorageRequirements storage_for_string(std::size_t length) noexcept
+constexpr StorageRequirements storage_for_string(std::size_t length) noexcept
 {
     return length == 0u ? StorageRequirements {} : StorageRequirements {length + k_pmr_alloc_slack, alignof(std::max_align_t)};
 }
 
 template <typename T>
-[[nodiscard]] constexpr StorageRequirements storage_for_vector(std::size_t count) noexcept
+constexpr StorageRequirements storage_for_vector(std::size_t count) noexcept
 {
     if (count == 0u) { return {}; }
     return StorageRequirements::for_type<T>(count) + StorageRequirements {k_pmr_alloc_slack, alignof(std::max_align_t)};
 }
 
 template <std::size_t N, std::size_t... Is>
-[[nodiscard]] std::array<std::pmr::vector<Rgb>, N> make_pmr_palette_array_impl(std::pmr::memory_resource * resource_p, std::index_sequence<Is...>)
+std::array<std::pmr::vector<Rgb>, N> make_pmr_palette_array_impl(std::pmr::memory_resource * resource_p, std::index_sequence<Is...>)
 {
     return {(static_cast<void>(Is), std::pmr::vector<Rgb> {resource_p})...};
 }
 
 template <std::size_t N>
-[[nodiscard]] std::array<std::pmr::vector<Rgb>, N> make_pmr_palette_array(std::pmr::memory_resource * resource_p)
+std::array<std::pmr::vector<Rgb>, N> make_pmr_palette_array(std::pmr::memory_resource * resource_p)
 {
     return make_pmr_palette_array_impl<N>(resource_p, std::make_index_sequence<N> {});
 }
@@ -84,13 +84,13 @@ struct PmrSectionOptions
         m_palette(src.getPalette().begin(), src.getPalette().end(), resource_p),
         m_bold(src.getBoldOverride()) {}
 
-    [[nodiscard]] bool isEnabled() const noexcept { return m_kind == SectionKind::eMessage or m_enabled; }
-    [[nodiscard]] bool isBoldFor(Level level) const noexcept
+    bool isEnabled() const noexcept { return m_kind == SectionKind::eMessage or m_enabled; }
+    bool isBoldFor(Level level) const noexcept
     {
         if (m_bold.has_value()) { return *m_bold; }
         return m_kind == SectionKind::eLevel and level >= Level::eWarn;
     }
-    [[nodiscard]] SectionOptions toSectionOptions() const
+    SectionOptions toSectionOptions() const
     {
         SectionOptions out {m_kind, std::string_view {m_format.data(), m_format.size()}};
         out.setEnabled(m_enabled);
@@ -115,7 +115,7 @@ struct PmrFormatOptions
 {
     explicit PmrFormatOptions(std::pmr::memory_resource * resource_p) : m_separator(resource_p), m_sections(resource_p) {}
 
-    [[nodiscard]] static PmrFormatOptions from_options(const FormatOptions & src, std::pmr::memory_resource & resource)
+    static PmrFormatOptions from_options(const FormatOptions & src, std::pmr::memory_resource & resource)
     {
         PmrFormatOptions out {&resource};
         const std::string_view sep = src.getSeparator();
@@ -130,7 +130,7 @@ struct PmrFormatOptions
         if (not has_message) { out.m_sections.emplace_back(SectionOptions::message(), &resource); }
         return out;
     }
-    [[nodiscard]] static StorageRequirements storage_requirements(const FormatOptions & src) noexcept
+    static StorageRequirements storage_requirements(const FormatOptions & src) noexcept
     {
         StorageRequirements req {};
         req += storage_for_string(src.getSeparator().size());
@@ -142,7 +142,7 @@ struct PmrFormatOptions
         }
         return req;
     }
-    [[nodiscard]] FormatOptions toFormatOptions() const
+    FormatOptions toFormatOptions() const
     {
         FormatOptions out;
         out.setSeparator(std::string_view {m_separator.data(), m_separator.size()});
@@ -165,7 +165,7 @@ struct PmrTheme
         m_rainbow_palette(resource_p),
         m_accent_palette(resource_p) {}
 
-    [[nodiscard]] static PmrTheme from_theme(const Theme & src, std::pmr::memory_resource & resource)
+    static PmrTheme from_theme(const Theme & src, std::pmr::memory_resource & resource)
     {
         PmrTheme out {&resource};
         out.m_muted = src.getMutedColor();
@@ -186,7 +186,7 @@ struct PmrTheme
         out.m_accent_palette.assign(accent_pal.begin(), accent_pal.end());
         return out;
     }
-    [[nodiscard]] static StorageRequirements storage_requirements(const Theme & src) noexcept
+    static StorageRequirements storage_requirements(const Theme & src) noexcept
     {
         StorageRequirements req {};
         for (std::size_t i = 0u; i < k_loggable_level_count; ++i) {
@@ -199,7 +199,7 @@ struct PmrTheme
         req += storage_for_vector<Rgb>(src.getAccentPalette().size());
         return req;
     }
-    [[nodiscard]] Theme toTheme() const
+    Theme toTheme() const
     {
         Theme out;
         out.setMutedColor(m_muted)
@@ -216,12 +216,12 @@ struct PmrTheme
         }
         return out;
     }
-    [[nodiscard]] std::span<const Rgb> getLevelPalette(Level level) const noexcept
+    std::span<const Rgb> getLevelPalette(Level level) const noexcept
     {
         const auto idx = level_index(level);
         return idx < m_level_palettes.size() ? std::span<const Rgb> {m_level_palettes[idx]} : std::span<const Rgb> {};
     }
-    [[nodiscard]] std::span<const Rgb> getSectionPalette(SectionKind kind) const noexcept
+    std::span<const Rgb> getSectionPalette(SectionKind kind) const noexcept
     {
         const auto idx = section_index(kind);
         return idx < m_section_palettes.size() ? std::span<const Rgb> {m_section_palettes[idx]} : std::span<const Rgb> {};
@@ -239,16 +239,16 @@ struct PmrTheme
 
 void append_color_ansi_to(BoundedWriter & out, std::string_view utf8_text, Rgb color, bool bold) noexcept;
 void append_gradient_ansi_to(BoundedWriter & out, std::string_view utf8_text, std::span<const Rgb> stops, bool bold = false, double phase_shift = 0.0, bool wrap = false) noexcept;
-[[nodiscard]] std::string_view format_record_plain_into(const Record & record, const PmrFormatOptions & options, std::span<char> line_buf, std::span<char> section_buf) noexcept;
-[[nodiscard]] std::string_view format_record_ansi_into(const Record & record, const PmrFormatOptions & options, const PmrTheme & theme, std::span<char> line_buf, std::span<char> section_buf) noexcept;
+std::string_view format_record_plain_into(const Record & record, const PmrFormatOptions & options, std::span<char> line_buf, std::span<char> section_buf) noexcept;
+std::string_view format_record_ansi_into(const Record & record, const PmrFormatOptions & options, const PmrTheme & theme, std::span<char> line_buf, std::span<char> section_buf) noexcept;
 
 class SinkLevelFilter
 {
 public:
     explicit SinkLevelFilter(Level level = config::k_default_sink_level) noexcept : m_min_level(std::to_underlying(level)) {}
     void setLevel(Level level) noexcept { m_min_level.store(std::to_underlying(level), std::memory_order_relaxed); }
-    [[nodiscard]] Level getLevel() const noexcept { return static_cast<Level>(m_min_level.load(std::memory_order_relaxed)); }
-    [[nodiscard]] bool shouldLog(Level level) const noexcept
+    Level getLevel() const noexcept { return static_cast<Level>(m_min_level.load(std::memory_order_relaxed)); }
+    bool shouldLog(Level level) const noexcept
     {
         const Level min_level = this->getLevel();
         return level >= min_level and min_level != Level::eOff;
@@ -264,7 +264,7 @@ struct SinkFormatBuffers
         m_line_buf(effective_line_buffer_bytes(max_line_bytes), '\0', &resource),
         m_section_buf(effective_section_buffer_bytes(max_message_bytes), '\0', &resource) {}
 
-    [[nodiscard]] static StorageRequirements storage_requirements(const FormatOptions & format, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept
+    static StorageRequirements storage_requirements(const FormatOptions & format, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept
     {
         StorageRequirements req {};
         req += PmrFormatOptions::storage_requirements(format);
@@ -273,9 +273,9 @@ struct SinkFormatBuffers
         return req;
     }
     void setFormat(const FormatOptions & format, std::pmr::memory_resource & resource) { m_format = PmrFormatOptions::from_options(format, resource); }
-    [[nodiscard]] FormatOptions toFormatOptions() const { return m_format.toFormatOptions(); }
-    [[nodiscard]] std::string_view formatPlain(const Record & record) noexcept { return format_record_plain_into(record, m_format, m_line_buf, m_section_buf); }
-    [[nodiscard]] std::string_view formatAnsi(const Record & record, const PmrTheme & theme) noexcept { return format_record_ansi_into(record, m_format, theme, m_line_buf, m_section_buf); }
+    FormatOptions toFormatOptions() const { return m_format.toFormatOptions(); }
+    std::string_view formatPlain(const Record & record) noexcept { return format_record_plain_into(record, m_format, m_line_buf, m_section_buf); }
+    std::string_view formatAnsi(const Record & record, const PmrTheme & theme) noexcept { return format_record_ansi_into(record, m_format, theme, m_line_buf, m_section_buf); }
 
     PmrFormatOptions m_format;
     std::pmr::vector<char> m_line_buf;
@@ -284,11 +284,11 @@ struct SinkFormatBuffers
 
 struct SinkAccess
 {
-    [[nodiscard]] static StorageRequirements console_storage_requirements(const ConsoleSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept;
-    [[nodiscard]] static StorageRequirements file_storage_requirements(const FileSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept;
-    [[nodiscard]] static ConsoleSink make_console_pmr(const ConsoleSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource);
-    [[nodiscard]] static std::expected<FileSink, std::error_code> make_file_pmr(const FileSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) noexcept;
-    [[nodiscard]] static CallbackSink make_callback_pmr(std::function<void(const Record &)> callback, std::pmr::memory_resource & resource);
+    static StorageRequirements console_storage_requirements(const ConsoleSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept;
+    static StorageRequirements file_storage_requirements(const FileSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept;
+    static ConsoleSink make_console_pmr(const ConsoleSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource);
+    static std::expected<FileSink, std::error_code> make_file_pmr(const FileSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) noexcept;
+    static CallbackSink make_callback_pmr(std::function<void(const Record &)> callback, std::pmr::memory_resource & resource);
 };
 
 } // namespace lcf::log::details

@@ -15,14 +15,14 @@ inline constexpr std::uint8_t k_utf8_cont_mask = 0xC0u;
 inline constexpr std::uint8_t k_utf8_cont_prefix = 0x80u;
 inline constexpr std::size_t k_utf8_max_sequence_bytes = 4u;
 
-[[nodiscard]] constexpr bool is_utf8_continuation(std::uint8_t byte) noexcept
+constexpr bool is_utf8_continuation(std::uint8_t byte) noexcept
 {
     return (byte & k_utf8_cont_mask) == k_utf8_cont_prefix;
 }
 
 // UTF-8 leading-ones bit-hack: countl_one(b0) directly gives sequence length (2..4) for multi-byte lead bytes,
 // and (0x7Fu >> len) yields the lead byte's payload mask (0x1F, 0x0F, 0x07). ASCII and invalid/continuation bytes return 1.
-[[nodiscard]] constexpr std::size_t utf8_lead_length(std::uint8_t b0) noexcept
+constexpr std::size_t utf8_lead_length(std::uint8_t b0) noexcept
 {
     const int ones = std::countl_one(b0);
     return (ones >= 2 and ones <= static_cast<int>(k_utf8_max_sequence_bytes)) ? static_cast<std::size_t>(ones) : 1u;
@@ -96,10 +96,10 @@ public:
         if (cont > 0u and pos == 0u) { m_size = 0u; }
     }
 public:
-    [[nodiscard]] std::string_view view() const noexcept { return {m_data_p, m_size}; }
-    [[nodiscard]] std::size_t size() const noexcept { return m_size; }
-    [[nodiscard]] bool isEmpty() const noexcept { return m_size == 0u; }
-    [[nodiscard]] bool isTruncated() const noexcept { return m_truncated; }
+    std::string_view view() const noexcept { return {m_data_p, m_size}; }
+    std::size_t size() const noexcept { return m_size; }
+    bool isEmpty() const noexcept { return m_size == 0u; }
+    bool isTruncated() const noexcept { return m_truncated; }
 private:
     char * m_data_p = nullptr;
     std::size_t m_capacity = 0;

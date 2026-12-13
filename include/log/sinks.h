@@ -33,20 +33,20 @@ public:
     ConsoleSink & operator=(const ConsoleSink &) noexcept = default;
     ConsoleSink & operator=(ConsoleSink &&) noexcept = default;
 public:
-    [[nodiscard]] explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
-    [[nodiscard]] LCF_LOG_API AnySink toAnySink() const noexcept;
+    explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
+    LCF_LOG_API AnySink toAnySink() const noexcept;
     LCF_LOG_API void write(const Record & record);
     LCF_LOG_API void flush();
     LCF_LOG_API void setLevel(Level level) noexcept;
-    [[nodiscard]] LCF_LOG_API Level getLevel() const noexcept;
-    [[nodiscard]] LCF_LOG_API bool shouldLog(Level level) const noexcept;
+    LCF_LOG_API Level getLevel() const noexcept;
+    LCF_LOG_API bool shouldLog(Level level) const noexcept;
     LCF_LOG_API void setTheme(Theme theme);
-    [[nodiscard]] LCF_LOG_API Theme getTheme() const;
+    LCF_LOG_API Theme getTheme() const;
     LCF_LOG_API void setFormat(FormatOptions format);
-    [[nodiscard]] LCF_LOG_API FormatOptions getFormat() const;
+    LCF_LOG_API FormatOptions getFormat() const;
     LCF_LOG_API void setColorMode(ColorMode mode);
-    [[nodiscard]] LCF_LOG_API ColorMode getColorMode() const noexcept;
-    [[nodiscard]] LCF_LOG_API bool isColorEnabled() const noexcept;
+    LCF_LOG_API ColorMode getColorMode() const noexcept;
+    LCF_LOG_API bool isColorEnabled() const noexcept;
 private:
     struct Impl;
     explicit ConsoleSink(std::shared_ptr<Impl> impl_sp) noexcept : m_impl_sp(std::move(impl_sp)) {}
@@ -65,20 +65,20 @@ public:
     FileSink & operator=(const FileSink &) noexcept = default;
     FileSink & operator=(FileSink &&) noexcept = default;
 public:
-    [[nodiscard]] explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
-    [[nodiscard]] LCF_LOG_API AnySink toAnySink() const noexcept;
+    explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
+    LCF_LOG_API AnySink toAnySink() const noexcept;
     LCF_LOG_API void write(const Record & record);
     LCF_LOG_API void flush();
     LCF_LOG_API void setLevel(Level level) noexcept;
-    [[nodiscard]] LCF_LOG_API Level getLevel() const noexcept;
-    [[nodiscard]] LCF_LOG_API bool shouldLog(Level level) const noexcept;
-    [[nodiscard]] LCF_LOG_API std::string_view getPath() const noexcept;
+    LCF_LOG_API Level getLevel() const noexcept;
+    LCF_LOG_API bool shouldLog(Level level) const noexcept;
+    LCF_LOG_API std::string_view getPath() const noexcept;
     LCF_LOG_API void setFormat(FormatOptions format);
-    [[nodiscard]] LCF_LOG_API FormatOptions getFormat() const;
+    LCF_LOG_API FormatOptions getFormat() const;
     LCF_LOG_API void setFlushLevel(Level level) noexcept;
-    [[nodiscard]] LCF_LOG_API Level getFlushLevel() const noexcept;
+    LCF_LOG_API Level getFlushLevel() const noexcept;
     LCF_LOG_API void setFlushOnWrite(bool flush_on_write) noexcept;
-    [[nodiscard]] LCF_LOG_API bool isFlushingOnWrite() const noexcept;
+    LCF_LOG_API bool isFlushingOnWrite() const noexcept;
 private:
     struct Impl;
     explicit FileSink(std::shared_ptr<Impl> impl_sp) noexcept : m_impl_sp(std::move(impl_sp)) {}
@@ -97,13 +97,13 @@ public:
     CallbackSink & operator=(const CallbackSink &) noexcept = default;
     CallbackSink & operator=(CallbackSink &&) noexcept = default;
 public:
-    [[nodiscard]] explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
-    [[nodiscard]] LCF_LOG_API AnySink toAnySink() const noexcept;
+    explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
+    LCF_LOG_API AnySink toAnySink() const noexcept;
     LCF_LOG_API void write(const Record & record);
     LCF_LOG_API void flush();
     LCF_LOG_API void setLevel(Level level) noexcept;
-    [[nodiscard]] LCF_LOG_API Level getLevel() const noexcept;
-    [[nodiscard]] LCF_LOG_API bool shouldLog(Level level) const noexcept;
+    LCF_LOG_API Level getLevel() const noexcept;
+    LCF_LOG_API bool shouldLog(Level level) const noexcept;
 private:
     struct Impl;
     explicit CallbackSink(std::shared_ptr<Impl> impl_sp) noexcept : m_impl_sp(std::move(impl_sp)) {}

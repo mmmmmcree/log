@@ -86,22 +86,22 @@ inline constexpr TextStyle default_style = TextStyle::eDefault;
 inline constexpr TextStyle rainbow = TextStyle::eRainbow;
 inline constexpr TextStyle accent = TextStyle::eAccent;
 
-[[nodiscard]] constexpr bool is_compiled_level(Level level) noexcept
+constexpr bool is_compiled_level(Level level) noexcept
 {
     return level >= k_compiled_min_level and k_compiled_min_level != Level::eOff;
 }
 
-[[nodiscard]] constexpr std::size_t level_index(Level level) noexcept
+constexpr std::size_t level_index(Level level) noexcept
 {
     return std::to_underlying(level);
 }
 
-[[nodiscard]] constexpr std::size_t section_index(SectionKind kind) noexcept
+constexpr std::size_t section_index(SectionKind kind) noexcept
 {
     return std::to_underlying(kind);
 }
 
-[[nodiscard]] constexpr std::string_view level_name(Level level) noexcept
+constexpr std::string_view level_name(Level level) noexcept
 {
     constexpr std::array<std::string_view, k_level_count> k_names {
         "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "CRIT", "OFF",
@@ -110,7 +110,7 @@ inline constexpr TextStyle accent = TextStyle::eAccent;
     return idx < k_names.size() ? k_names[idx] : std::string_view {"UNKNOWN"};
 }
 
-[[nodiscard]] constexpr std::string_view level_short_name(Level level) noexcept
+constexpr std::string_view level_short_name(Level level) noexcept
 {
     constexpr std::array<std::string_view, k_level_count> k_names {
         "TRC", "DBG", "INF", "WRN", "ERR", "CRT", "OFF",

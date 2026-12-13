@@ -22,8 +22,8 @@ public:
     }
     void flush() noexcept {}
     void setLevel(Level level) noexcept { m_filter.setLevel(level); }
-    [[nodiscard]] Level getLevel() const noexcept { return m_filter.getLevel(); }
-    [[nodiscard]] bool shouldLog(Level level) const noexcept { return m_filter.shouldLog(level); }
+    Level getLevel() const noexcept { return m_filter.getLevel(); }
+    bool shouldLog(Level level) const noexcept { return m_filter.shouldLog(level); }
 private:
     std::mutex m_mutex {};
     details::SinkLevelFilter m_filter {};

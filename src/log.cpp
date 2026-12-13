@@ -15,7 +15,7 @@ namespace stdr = std::ranges;
 
 constexpr int k_library_version = 1;
 
-[[nodiscard]] std::shared_ptr<Logger> make_default_logger_sp();
+std::shared_ptr<Logger> make_default_logger_sp();
 void retire_logger(const std::shared_ptr<Logger> & logger_sp) noexcept;
 
 class GlobalRegistry
@@ -32,11 +32,11 @@ public:
     GlobalRegistry(const GlobalRegistry &) = delete;
     GlobalRegistry & operator=(const GlobalRegistry &) = delete;
 public:
-    [[nodiscard]] std::error_code configure(const LogOptions & options) noexcept;
+    std::error_code configure(const LogOptions & options) noexcept;
     void shutdown() noexcept;
-    [[nodiscard]] bool isConfigured() const noexcept { return m_configured.load(std::memory_order_acquire); }
-    [[nodiscard]] Logger & defaultLogger();
-    [[nodiscard]] std::shared_ptr<Logger> acquireLogger();
+    bool isConfigured() const noexcept { return m_configured.load(std::memory_order_acquire); }
+    Logger & defaultLogger();
+    std::shared_ptr<Logger> acquireLogger();
 private:
     std::mutex m_mutex {};
     std::shared_ptr<Logger> m_logger_sp {};
@@ -44,7 +44,7 @@ private:
     std::atomic<bool> m_configured {false};
 };
 
-[[nodiscard]] GlobalRegistry & global_registry();
+GlobalRegistry & global_registry();
 
 } // namespace
 

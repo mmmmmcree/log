@@ -78,23 +78,23 @@ public:
     Self & setBold(bool bold) noexcept { m_bold = bold; return *this; }
     Self & clearBold() noexcept { m_bold.reset(); return *this; }
 public:
-    [[nodiscard]] SectionKind getKind() const noexcept { return m_kind; }
-    [[nodiscard]] bool isRequired() const noexcept { return m_kind == SectionKind::eMessage; }
-    [[nodiscard]] bool isOptional() const noexcept { return m_kind != SectionKind::eMessage; }
-    [[nodiscard]] bool isEnabled() const noexcept { return m_kind == SectionKind::eMessage or m_enabled; }
-    [[nodiscard]] std::string_view getFormat() const noexcept { return m_format; }
-    [[nodiscard]] SectionColorMode getColorMode() const noexcept { return m_color_mode; }
-    [[nodiscard]] std::optional<Rgb> getColor() const noexcept
+    SectionKind getKind() const noexcept { return m_kind; }
+    bool isRequired() const noexcept { return m_kind == SectionKind::eMessage; }
+    bool isOptional() const noexcept { return m_kind != SectionKind::eMessage; }
+    bool isEnabled() const noexcept { return m_kind == SectionKind::eMessage or m_enabled; }
+    std::string_view getFormat() const noexcept { return m_format; }
+    SectionColorMode getColorMode() const noexcept { return m_color_mode; }
+    std::optional<Rgb> getColor() const noexcept
     { return m_palette.empty() ? std::nullopt : std::optional<Rgb> {m_palette.front()}; }
-    [[nodiscard]] std::span<const Rgb> getPalette() const noexcept { return m_palette; }
-    [[nodiscard]] std::optional<bool> getBoldOverride() const noexcept { return m_bold; }
-    [[nodiscard]] bool isBoldFor(Level level) const noexcept
+    std::span<const Rgb> getPalette() const noexcept { return m_palette; }
+    std::optional<bool> getBoldOverride() const noexcept { return m_bold; }
+    bool isBoldFor(Level level) const noexcept
     {
         if (m_bold.has_value()) { return *m_bold; }
         return m_kind == SectionKind::eLevel and level >= Level::eWarn;
     }
 public:
-    [[nodiscard]] static constexpr std::string_view default_format_for(SectionKind kind) noexcept
+    static constexpr std::string_view default_format_for(SectionKind kind) noexcept
     {
         constexpr std::array<std::string_view, k_section_kind_count> k_formats {
             "[{Y}-{m}-{d} {H}:{M}:{S}.{ms}]",
@@ -108,19 +108,19 @@ public:
         const auto idx = section_index(kind);
         return idx < k_formats.size() ? k_formats[idx] : std::string_view {};
     }
-    [[nodiscard]] static SectionOptions timestamp(std::string_view format = default_format_for(SectionKind::eTimestamp))
+    static SectionOptions timestamp(std::string_view format = default_format_for(SectionKind::eTimestamp))
     { return SectionOptions {SectionKind::eTimestamp, format}; }
-    [[nodiscard]] static SectionOptions thread_id(std::string_view format = default_format_for(SectionKind::eThreadId))
+    static SectionOptions thread_id(std::string_view format = default_format_for(SectionKind::eThreadId))
     { return SectionOptions {SectionKind::eThreadId, format}; }
-    [[nodiscard]] static SectionOptions logger_name(std::string_view format = default_format_for(SectionKind::eLoggerName))
+    static SectionOptions logger_name(std::string_view format = default_format_for(SectionKind::eLoggerName))
     { return SectionOptions {SectionKind::eLoggerName, format}; }
-    [[nodiscard]] static SectionOptions level(std::string_view format = default_format_for(SectionKind::eLevel))
+    static SectionOptions level(std::string_view format = default_format_for(SectionKind::eLevel))
     { return SectionOptions {SectionKind::eLevel, format}; }
-    [[nodiscard]] static SectionOptions message(std::string_view format = default_format_for(SectionKind::eMessage))
+    static SectionOptions message(std::string_view format = default_format_for(SectionKind::eMessage))
     { return SectionOptions {SectionKind::eMessage, format}; }
-    [[nodiscard]] static SectionOptions source_location(std::string_view format = default_format_for(SectionKind::eSourceLocation))
+    static SectionOptions source_location(std::string_view format = default_format_for(SectionKind::eSourceLocation))
     { return SectionOptions {SectionKind::eSourceLocation, format}; }
-    [[nodiscard]] static SectionOptions literal(std::string_view text)
+    static SectionOptions literal(std::string_view text)
     { return SectionOptions {SectionKind::eLiteral, text}; }
 private:
     SectionKind m_kind = SectionKind::eMessage;
@@ -234,34 +234,34 @@ public:
         if (auto * section_p = this->findSection(kind)) { section_p->clearBold(); }
         return *this;
     }
-    [[nodiscard]] SectionOptions * findSection(SectionKind kind) noexcept
+    SectionOptions * findSection(SectionKind kind) noexcept
     {
         const auto it = std::ranges::find(m_sections, kind, &SectionOptions::getKind);
         return it != m_sections.end() ? std::to_address(it) : nullptr;
     }
 public:
-    [[nodiscard]] std::string_view getSeparator() const noexcept { return m_separator; }
-    [[nodiscard]] std::span<const SectionOptions> getSections() const noexcept { return m_sections; }
-    [[nodiscard]] const SectionOptions * findSection(SectionKind kind) const noexcept
+    std::string_view getSeparator() const noexcept { return m_separator; }
+    std::span<const SectionOptions> getSections() const noexcept { return m_sections; }
+    const SectionOptions * findSection(SectionKind kind) const noexcept
     {
         const auto it = std::ranges::find(m_sections, kind, &SectionOptions::getKind);
         return it != m_sections.end() ? std::to_address(it) : nullptr;
     }
-    [[nodiscard]] bool isSectionEnabled(SectionKind kind) const noexcept
+    bool isSectionEnabled(SectionKind kind) const noexcept
     {
         if (kind == SectionKind::eMessage) { return true; }
         const auto * section_p = this->findSection(kind);
         return section_p != nullptr and section_p->isEnabled();
     }
 public:
-    [[nodiscard]] static FormatOptions make_default() { return FormatOptions {}; }
-    [[nodiscard]] static FormatOptions make_default_file()
+    static FormatOptions make_default() { return FormatOptions {}; }
+    static FormatOptions make_default_file()
     {
         FormatOptions opts;
         opts.setSectionEnabled(SectionKind::eSourceLocation, true);
         return opts;
     }
-    [[nodiscard]] static FormatOptions from_sections(std::initializer_list<SectionOptions> sections, std::string_view separator = config::k_default_separator)
+    static FormatOptions from_sections(std::initializer_list<SectionOptions> sections, std::string_view separator = config::k_default_separator)
     {
         FormatOptions opts;
         opts.setSeparator(separator);
@@ -329,14 +329,14 @@ public:
         return *this;
     }
 public:
-    [[nodiscard]] ConsoleTarget getTarget() const noexcept { return m_target; }
-    [[nodiscard]] ColorMode getColorMode() const noexcept { return m_color_mode; }
-    [[nodiscard]] Level getLevel() const noexcept { return m_level; }
-    [[nodiscard]] bool hasCustomTheme() const noexcept { return m_theme.has_value(); }
-    [[nodiscard]] const std::optional<Theme> & getTheme() const noexcept { return m_theme; }
-    [[nodiscard]] bool hasCustomFormat() const noexcept { return m_format.has_value(); }
-    [[nodiscard]] const std::optional<FormatOptions> & getFormat() const noexcept { return m_format; }
-    [[nodiscard]] bool isSectionEnabled(SectionKind kind) const noexcept
+    ConsoleTarget getTarget() const noexcept { return m_target; }
+    ColorMode getColorMode() const noexcept { return m_color_mode; }
+    Level getLevel() const noexcept { return m_level; }
+    bool hasCustomTheme() const noexcept { return m_theme.has_value(); }
+    const std::optional<Theme> & getTheme() const noexcept { return m_theme; }
+    bool hasCustomFormat() const noexcept { return m_format.has_value(); }
+    const std::optional<FormatOptions> & getFormat() const noexcept { return m_format; }
+    bool isSectionEnabled(SectionKind kind) const noexcept
     {
         if (m_format.has_value()) { return m_format->isSectionEnabled(kind); }
         return kind == SectionKind::eTimestamp or kind == SectionKind::eLoggerName
@@ -383,15 +383,15 @@ public:
         return *this;
     }
 public:
-    [[nodiscard]] std::string_view getPath() const noexcept { return m_path; }
-    [[nodiscard]] Level getLevel() const noexcept { return m_level; }
-    [[nodiscard]] bool isTruncating() const noexcept { return m_truncate; }
-    [[nodiscard]] Level getFlushLevel() const noexcept { return m_flush_level.value_or(config::k_default_file_flush_level); }
-    [[nodiscard]] bool hasCustomFlushLevel() const noexcept { return m_flush_level.has_value(); }
-    [[nodiscard]] bool isFlushingOnWrite() const noexcept { return this->getFlushLevel() == Level::eTrace; }
-    [[nodiscard]] bool hasCustomFormat() const noexcept { return m_format.has_value(); }
-    [[nodiscard]] const std::optional<FormatOptions> & getFormat() const noexcept { return m_format; }
-    [[nodiscard]] bool isSectionEnabled(SectionKind kind) const noexcept
+    std::string_view getPath() const noexcept { return m_path; }
+    Level getLevel() const noexcept { return m_level; }
+    bool isTruncating() const noexcept { return m_truncate; }
+    Level getFlushLevel() const noexcept { return m_flush_level.value_or(config::k_default_file_flush_level); }
+    bool hasCustomFlushLevel() const noexcept { return m_flush_level.has_value(); }
+    bool isFlushingOnWrite() const noexcept { return this->getFlushLevel() == Level::eTrace; }
+    bool hasCustomFormat() const noexcept { return m_format.has_value(); }
+    const std::optional<FormatOptions> & getFormat() const noexcept { return m_format; }
+    bool isSectionEnabled(SectionKind kind) const noexcept
     {
         if (m_format.has_value()) { return m_format->isSectionEnabled(kind); }
         return kind == SectionKind::eTimestamp or kind == SectionKind::eLoggerName
@@ -452,28 +452,28 @@ public:
         return *this;
     }
 public:
-    [[nodiscard]] std::string_view getLoggerName() const noexcept { return m_logger_name; }
-    [[nodiscard]] Level getLevel() const noexcept { return m_level; }
-    [[nodiscard]] bool hasFlushLevel() const noexcept { return m_flush_level.has_value(); }
-    [[nodiscard]] const std::optional<Level> & getFlushLevel() const noexcept { return m_flush_level; }
-    [[nodiscard]] DispatchMode getDispatchMode() const noexcept { return m_dispatch_mode; }
-    [[nodiscard]] std::size_t getQueueCapacity() const noexcept { return m_queue_capacity; }
-    [[nodiscard]] std::size_t getBatchCapacity() const noexcept { return m_batch_capacity; }
-    [[nodiscard]] std::size_t getMaxMessageBytes() const noexcept { return m_max_message_bytes; }
-    [[nodiscard]] std::size_t getMaxLineBytes() const noexcept { return m_max_line_bytes; }
-    [[nodiscard]] std::size_t getMaxSinkCount() const noexcept { return m_max_sink_count; }
-    [[nodiscard]] OverflowPolicy getOverflowPolicy() const noexcept { return m_overflow_policy; }
-    [[nodiscard]] AnyWakeableRef getWakeTarget() const noexcept { return m_wake_target; }
-    [[nodiscard]] std::pmr::memory_resource & getMemoryResource() const noexcept
+    std::string_view getLoggerName() const noexcept { return m_logger_name; }
+    Level getLevel() const noexcept { return m_level; }
+    bool hasFlushLevel() const noexcept { return m_flush_level.has_value(); }
+    const std::optional<Level> & getFlushLevel() const noexcept { return m_flush_level; }
+    DispatchMode getDispatchMode() const noexcept { return m_dispatch_mode; }
+    std::size_t getQueueCapacity() const noexcept { return m_queue_capacity; }
+    std::size_t getBatchCapacity() const noexcept { return m_batch_capacity; }
+    std::size_t getMaxMessageBytes() const noexcept { return m_max_message_bytes; }
+    std::size_t getMaxLineBytes() const noexcept { return m_max_line_bytes; }
+    std::size_t getMaxSinkCount() const noexcept { return m_max_sink_count; }
+    OverflowPolicy getOverflowPolicy() const noexcept { return m_overflow_policy; }
+    AnyWakeableRef getWakeTarget() const noexcept { return m_wake_target; }
+    std::pmr::memory_resource & getMemoryResource() const noexcept
     { return m_memory_resource_p ? *m_memory_resource_p : *std::pmr::get_default_resource(); }
-    [[nodiscard]] bool hasTheme() const noexcept { return m_theme.has_value(); }
-    [[nodiscard]] const std::optional<Theme> & getTheme() const noexcept { return m_theme; }
-    [[nodiscard]] bool hasFormat() const noexcept { return m_format.has_value(); }
-    [[nodiscard]] const std::optional<FormatOptions> & getFormat() const noexcept { return m_format; }
-    [[nodiscard]] bool hasConsole() const noexcept { return m_console_options.has_value(); }
-    [[nodiscard]] const std::optional<ConsoleSinkOptions> & getConsoleOptions() const noexcept { return m_console_options; }
-    [[nodiscard]] std::span<const FileSinkOptions> getFileOptions() const noexcept { return m_file_options; }
-    [[nodiscard]] std::span<const AnySink> getExtraSinks() const noexcept { return m_extra_sinks; }
+    bool hasTheme() const noexcept { return m_theme.has_value(); }
+    const std::optional<Theme> & getTheme() const noexcept { return m_theme; }
+    bool hasFormat() const noexcept { return m_format.has_value(); }
+    const std::optional<FormatOptions> & getFormat() const noexcept { return m_format; }
+    bool hasConsole() const noexcept { return m_console_options.has_value(); }
+    const std::optional<ConsoleSinkOptions> & getConsoleOptions() const noexcept { return m_console_options; }
+    std::span<const FileSinkOptions> getFileOptions() const noexcept { return m_file_options; }
+    std::span<const AnySink> getExtraSinks() const noexcept { return m_extra_sinks; }
 private:
     std::string m_logger_name {config::k_default_logger_name};
     Level m_level = config::k_default_level;

@@ -39,18 +39,18 @@ public:
     Logger(Logger &&) noexcept = default;
     Logger & operator=(const Logger &) = default;
     Logger & operator=(Logger &&) noexcept = default;
-    [[nodiscard]] explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
+    explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
 public:
-    [[nodiscard]] LCF_LOG_API std::string_view getName() const noexcept;
+    LCF_LOG_API std::string_view getName() const noexcept;
     LCF_LOG_API void setLevel(Level level) noexcept;
-    [[nodiscard]] LCF_LOG_API Level getLevel() const noexcept;
+    LCF_LOG_API Level getLevel() const noexcept;
     LCF_LOG_API void setFlushLevel(Level level) noexcept;
-    [[nodiscard]] LCF_LOG_API Level getFlushLevel() const noexcept;
-    [[nodiscard]] LCF_LOG_API bool shouldLog(Level level) const noexcept;
-    [[nodiscard]] LCF_LOG_API DispatchMode getDispatchMode() const noexcept;
-    [[nodiscard]] LCF_LOG_API ConsoleSink getConsoleSink() const noexcept;
-    [[nodiscard]] LCF_LOG_API FileSink getFileSink(std::size_t index = 0) const noexcept;
-    [[nodiscard]] LCF_LOG_API std::size_t getFileSinkCount() const noexcept;
+    LCF_LOG_API Level getFlushLevel() const noexcept;
+    LCF_LOG_API bool shouldLog(Level level) const noexcept;
+    LCF_LOG_API DispatchMode getDispatchMode() const noexcept;
+    LCF_LOG_API ConsoleSink getConsoleSink() const noexcept;
+    LCF_LOG_API FileSink getFileSink(std::size_t index = 0) const noexcept;
+    LCF_LOG_API std::size_t getFileSinkCount() const noexcept;
 
     LCF_LOG_API void addSink(AnySink sink);
     LCF_LOG_API void clearSinks();
@@ -60,11 +60,11 @@ public:
     LCF_LOG_API std::size_t dispatchQueued(std::size_t max_count) noexcept;
     LCF_LOG_API std::size_t drainQueued() noexcept;
     LCF_LOG_API void requestStop() noexcept;
-    [[nodiscard]] LCF_LOG_API bool isStopRequested() const noexcept;
-    [[nodiscard]] LCF_LOG_API bool isStopped() const noexcept;
-    [[nodiscard]] LCF_LOG_API bool hasPending() const noexcept;
-    [[nodiscard]] LCF_LOG_API std::size_t getPendingCount() const noexcept;
-    [[nodiscard]] LCF_LOG_API std::uint64_t getDroppedCount() const noexcept;
+    LCF_LOG_API bool isStopRequested() const noexcept;
+    LCF_LOG_API bool isStopped() const noexcept;
+    LCF_LOG_API bool hasPending() const noexcept;
+    LCF_LOG_API std::size_t getPendingCount() const noexcept;
+    LCF_LOG_API std::uint64_t getDroppedCount() const noexcept;
     LCF_LOG_API void logVFormat(Level level, std::source_location location, std::string_view format_str, std::format_args args, TextStyle style = TextStyle::eDefault, std::span<const Rgb> custom_palette = {});
     LCF_LOG_API void logRaw(Level level, std::source_location location, std::string_view message, TextStyle style = TextStyle::eDefault, std::span<const Rgb> custom_palette = {});
 public:
@@ -123,6 +123,6 @@ private:
 };
 
 [[nodiscard]] LCF_LOG_API std::expected<Logger, std::error_code> make_logger(const LogOptions & options = {}) noexcept;
-[[nodiscard]] LCF_LOG_API StorageRequirements get_storage_requirements(const LogOptions & options) noexcept;
+LCF_LOG_API StorageRequirements get_storage_requirements(const LogOptions & options) noexcept;
 
 } // namespace lcf::log
