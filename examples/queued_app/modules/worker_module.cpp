@@ -35,11 +35,11 @@ void run_worker_pipeline()
 
 void emit_worker_burst(int count)
 {
-    stdr::for_each(stdv::iota(1, count + 1), [count](int i) {
-        if (i == count) {
-            llog::info<llog::accent>("worker burst {}/{} drained cleanly (external thread)", i, count);
+    stdr::for_each(stdv::iota(1, count + 1), [count](int job_index) {
+        if (job_index == count) {
+            llog::info<llog::accent>("worker burst {}/{} drained cleanly (external thread)", job_index, count);
         } else {
-            llog::debug("worker job {}/{} processed asset \"mesh_{}.bin\"", i, count, i);
+            llog::debug("worker job {}/{} processed asset \"mesh_{}.bin\"", job_index, count, job_index);
         }
     });
 }

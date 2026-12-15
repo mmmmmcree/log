@@ -19,6 +19,7 @@
 #include <log/utils/UniqueHandle.h>
 #include <log/utils/ansi_color.h>
 #include <log/utils/format_record.h>
+#include <log/utils/storage.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -50,46 +51,46 @@ LCF_LOG_API std::size_t get_pending_count() noexcept;
 LCF_LOG_API std::uint64_t get_dropped_count() noexcept;
 
 template <ColorStyle Style = default_style, typename... Args>
-void log(Level level, std::type_identity_t<FormatLocation<Args...>> fl, Args &&... args)
+void log(Level level, std::type_identity_t<FormatLocation<Args...>> format_location, Args &&... args)
 {
     if (not is_compiled_level(level)) { return; }
-    default_logger().log<Style, Args...>(level, fl, std::forward<Args>(args)...);
+    default_logger().log<Style, Args...>(level, format_location, std::forward<Args>(args)...);
 }
 
 template <ColorStyle Style = default_style, typename... Args>
-constexpr void trace([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eTrace, Args...>> fl, [[maybe_unused]] Args &&... args)
+constexpr void trace([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eTrace, Args...>> format_location, [[maybe_unused]] Args &&... args)
 {
-    if constexpr (is_compiled_level(Level::eTrace)) { default_logger().trace<Style, Args...>(fl, std::forward<Args>(args)...); }
+    if constexpr (is_compiled_level(Level::eTrace)) { default_logger().trace<Style, Args...>(format_location, std::forward<Args>(args)...); }
 }
 
 template <ColorStyle Style = default_style, typename... Args>
-constexpr void debug([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eDebug, Args...>> fl, [[maybe_unused]] Args &&... args)
+constexpr void debug([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eDebug, Args...>> format_location, [[maybe_unused]] Args &&... args)
 {
-    if constexpr (is_compiled_level(Level::eDebug)) { default_logger().debug<Style, Args...>(fl, std::forward<Args>(args)...); }
+    if constexpr (is_compiled_level(Level::eDebug)) { default_logger().debug<Style, Args...>(format_location, std::forward<Args>(args)...); }
 }
 
 template <ColorStyle Style = default_style, typename... Args>
-constexpr void info([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eInfo, Args...>> fl, [[maybe_unused]] Args &&... args)
+constexpr void info([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eInfo, Args...>> format_location, [[maybe_unused]] Args &&... args)
 {
-    if constexpr (is_compiled_level(Level::eInfo)) { default_logger().info<Style, Args...>(fl, std::forward<Args>(args)...); }
+    if constexpr (is_compiled_level(Level::eInfo)) { default_logger().info<Style, Args...>(format_location, std::forward<Args>(args)...); }
 }
 
 template <ColorStyle Style = default_style, typename... Args>
-constexpr void warn([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eWarn, Args...>> fl, [[maybe_unused]] Args &&... args)
+constexpr void warn([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eWarn, Args...>> format_location, [[maybe_unused]] Args &&... args)
 {
-    if constexpr (is_compiled_level(Level::eWarn)) { default_logger().warn<Style, Args...>(fl, std::forward<Args>(args)...); }
+    if constexpr (is_compiled_level(Level::eWarn)) { default_logger().warn<Style, Args...>(format_location, std::forward<Args>(args)...); }
 }
 
 template <ColorStyle Style = default_style, typename... Args>
-constexpr void error([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eError, Args...>> fl, [[maybe_unused]] Args &&... args)
+constexpr void error([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eError, Args...>> format_location, [[maybe_unused]] Args &&... args)
 {
-    if constexpr (is_compiled_level(Level::eError)) { default_logger().error<Style, Args...>(fl, std::forward<Args>(args)...); }
+    if constexpr (is_compiled_level(Level::eError)) { default_logger().error<Style, Args...>(format_location, std::forward<Args>(args)...); }
 }
 
 template <ColorStyle Style = default_style, typename... Args>
-constexpr void critical([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eCritical, Args...>> fl, [[maybe_unused]] Args &&... args)
+constexpr void critical([[maybe_unused]] std::type_identity_t<ActiveFormatLocation<Level::eCritical, Args...>> format_location, [[maybe_unused]] Args &&... args)
 {
-    if constexpr (is_compiled_level(Level::eCritical)) { default_logger().critical<Style, Args...>(fl, std::forward<Args>(args)...); }
+    if constexpr (is_compiled_level(Level::eCritical)) { default_logger().critical<Style, Args...>(format_location, std::forward<Args>(args)...); }
 }
 
 } // namespace lcf::log

@@ -22,11 +22,11 @@ void start_network_service()
 
 void emit_network_burst(int count)
 {
-    stdr::for_each(stdv::iota(1, count + 1), [count](int i) {
-        if (i == count) {
-            llog::info<llog::rainbow>("network burst {}/{} completed on \"eth0\" (rainbow marker)", i, count);
+    stdr::for_each(stdv::iota(1, count + 1), [count](int batch_index) {
+        if (batch_index == count) {
+            llog::info<llog::rainbow>("network burst {}/{} completed on \"eth0\" (rainbow marker)", batch_index, count);
         } else {
-            llog::info("network packet batch {}/{} forwarded to \"gateway-a\"", i, count);
+            llog::info("network packet batch {}/{} forwarded to \"gateway-a\"", batch_index, count);
         }
     });
 }

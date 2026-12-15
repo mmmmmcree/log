@@ -2,6 +2,7 @@
 
 #include "internal/runtime_config.h"
 
+#include <memory>
 #include <memory_resource>
 #include <mutex>
 #include <utility>
@@ -27,8 +28,8 @@ public:
     bool shouldLog(Level level) const noexcept override { return m_filter.shouldLog(level); }
     void destroySelf() noexcept override
     {
-        std::pmr::polymorphic_allocator<CallbackSinkImpl> alloc {&m_resource};
-        alloc.delete_object(this);
+        std::pmr::polymorphic_allocator<CallbackSinkImpl> allocator {std::addressof(m_resource)};
+        allocator.delete_object(this);
     }
     void setLevel(Level level) noexcept { m_filter.setLevel(level); }
     Level getLevel() const noexcept { return m_filter.getLevel(); }
@@ -39,35 +40,39 @@ private:
     std::function<void(const Record &)> m_callback {};
 };
 
-CallbackSink SinkAccess::make_callback_pmr(std::function<void(const Record &)> callback, std::pmr::memory_resource & resource)
+CallbackSink SinkAccess::makeCallbackPmr(std::function<void(const Record &)> callback, std::pmr::memory_resource & resource)
 {
-    std::pmr::polymorphic_allocator<CallbackSinkImpl> alloc {&resource};
+    std::pmr::polymorphic_allocator<CallbackSinkImpl> allocator {std::addressof(resource)};
     return CallbackSink {SharedHandle<CallbackSinkImpl>::adopt(
-        alloc.new_object<CallbackSinkImpl>(std::move(callback), resource))};
+        allocator.new_object<CallbackSinkImpl>(std::move(callback), resource))};
 }
 
 } // namespace details
 
-void SharedHandleTraits<details::CallbackSinkImpl>::addRef(details::CallbackSinkImpl * ptr) noexcept
+void SharedHandleTraits<details::CallbackSinkImpl>::addRef(details::CallbackSinkImpl * impl_p) noexcept
 {
-    if (ptr) { ptr->addRef(); }
+    if (impl_p) { impl_p->addRef(); }
 }
 
-void SharedHandleTraits<details::CallbackSinkImpl>::release(details::CallbackSinkImpl * ptr) noexcept
+void SharedHandleTraits<details::CallbackSinkImpl>::release(details::CallbackSinkImpl * impl_p) noexcept
 {
-    if (ptr) { ptr->release(); }
+    if (impl_p) { impl_p->release(); }
 }
 
-AnySink CallbackSink::toAnySink() const noexcept { return AnySink {SharedHandle<details::SinkBase>::retain(m_impl.get())}; }
-void CallbackSink::write(const Record & record) { if (m_impl) { m_impl->write(record); } }
-void CallbackSink::flush() { if (m_impl) { m_impl->flush(); } }
-void CallbackSink::setLevel(Level level) noexcept { if (m_impl) { m_impl->setLevel(level); } }
-Level CallbackSink::getLevel() const noexcept { return m_impl ? m_impl->getLevel() : Level::eOff; }
-bool CallbackSink::shouldLog(Level level) const noexcept { return m_impl and m_impl->shouldLog(level); }
+AnySink CallbackSink::toAnySink() const noexcept { return AnySink {SharedHandle<details::SinkBase>::retain(m_impl_sh.get())}; }
+void CallbackSink::write(const Record & record) { if (m_impl_sh) { m_impl_sh->write(record); } }
+void CallbackSink::flush() { if (m_impl_sh) { m_impl_sh->flush(); } }
+void CallbackSink::setLevel(Level level) noexcept { if (m_impl_sh) { m_impl_sh->setLevel(level); } }
+Level CallbackSink::getLevel() const noexcept
+{
+    if (not m_impl_sh) { return Level::eOff; }
+    return m_impl_sh->getLevel();
+}
+bool CallbackSink::shouldLog(Level level) const noexcept { return m_impl_sh and m_impl_sh->shouldLog(level); }
 
 CallbackSink make_callback_sink(std::function<void(const Record &)> callback, std::pmr::memory_resource & resource)
 {
-    return details::SinkAccess::make_callback_pmr(std::move(callback), resource);
+    return details::SinkAccess::makeCallbackPmr(std::move(callback), resource);
 }
 
 } // namespace lcf::log

@@ -11,7 +11,7 @@ Standalone C++23 compiled logging library (`lcf::log`, CMake target `LCFLog::log
 - **Process-wide `LogOptions` configuration**: Configure sinks, level, theme, section layout, fixed PMR resource, dispatch mode, and wake target once in `main()` via `lcf::log::configure(options)`; every other `.cpp` translation unit simply calls `lcf::log::trace/debug/info/warn/error/critical`.
 - **Configurable optional sections (order, format, per-section color)**: Every section except `eMessage` (`eTimestamp`, `eThreadId`, `eLoggerName`, `eLevel`, `eSourceLocation`, `eLiteral`) is optional and fully customizable in `FormatOptions` / `SectionOptions`. By default, fixed-width metadata comes first and variable-length `(file:line)` sits at the end with its own distinct color.
 - **Compile-time no-op elimination**: Levels strictly below `LCF_LOG_ACTIVE_LEVEL` compile to empty `constexpr` functions (still verifying format strings at compile time while skipping `source_location` capture and runtime calls). Defaults to `TRACE` in Debug and `INFO` in Release (`NDEBUG`), so `log::trace` and `log::debug` compile out in Release; override via CMake `-DLCF_LOG_ACTIVE_LEVEL=DEBUG` or macro.
-- **Fixed `std::pmr::memory_resource` runtime (zero implicit heap allocations)**: Query exact backing storage needs via `lcf::log::get_storage_requirements(options)`. The persistent `Logger` and built-in sinks pre-allocate all slabs, ring buffers, and formatting scratch buffers once from the provided `std::pmr::memory_resource` (works cleanly with `std::pmr::monotonic_buffer_resource(..., std::pmr::null_memory_resource())`).
+- **Fixed `std::pmr::memory_resource` runtime (zero implicit heap allocations)**: Query exact backing storage needs via `lcf::log::storage_requirements_of<lcf::log::Logger>(options)`. The persistent `Logger` and built-in sinks pre-allocate all slabs, ring buffers, and formatting scratch buffers once from the provided `std::pmr::memory_resource` (works cleanly with `std::pmr::monotonic_buffer_resource(..., std::pmr::null_memory_resource())`).
 - **Concise core API with NTTP color styles**: Keep the call surface minimal (`trace`, `debug`, `info`, `warn`, `error`, `critical`) and opt into solid colors or gradients via non-type template arguments (`info<lcf::log::green>(...)`, `info<0x3eb498>(...)`, `info<lcf::log::rainbow>(...)`, `info<lcf::log::accent>(...)`, `warn<lcf::log::presets::k_rose_ice>(...)`).
 - **Color & theme presets**: Pure `constexpr` named solid colors (`lcf::log::green`, `red`, `cyan`, `mint`, ...) and gradient stop tables live under `include/log/presets/` (`k_prism_rainbow`, `k_violet_cyan`, `k_rose_ice`, `k_amber_coral`, `k_coral_crimson`, `make_neon_prism_theme()`).
 - **Zero internal threads (externally driven queued mode)**: `lcf::log` never owns or spawns a `std::thread`. In `DispatchMode::eQueued`, producers enqueue into a bounded ring buffer and notify a borrowed `AnyWakeableRef`; the host thread or event loop dispatches records via `dispatch_queued(max_count)` / `drain_queued()` together with `has_pending()` / `request_stop()` / `is_stopped()`.
@@ -54,14 +54,14 @@ int main()
             .setSectionEnabled(lcf::log::SectionKind::eSourceLocation, true));
 
     // Optional: back persistent Logger storage with a fixed PMR buffer.
-    const auto req = lcf::log::get_storage_requirements(options);
-    std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
+    const auto requirements = lcf::log::storage_requirements_of<lcf::log::Logger>(options);
+    std::vector<std::byte> storage(requirements.getSizeBytes() + requirements.getAlignment());
     std::pmr::monotonic_buffer_resource pool {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(pool);
 
-    auto guard = lcf::log::configure(options); // shuts down before pool is destroyed
-    if (not guard) {
-        lcf::log::error("Failed to configure log: {}", guard.error().message());
+    auto expected_guard = lcf::log::configure(options); // shuts down before pool is destroyed
+    if (not expected_guard) {
+        lcf::log::error("Failed to configure log: {}", expected_guard.error().message());
         return 1;
     }
 

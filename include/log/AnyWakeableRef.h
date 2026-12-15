@@ -11,7 +11,7 @@
 LCF_LOG_EXPORT
 namespace lcf::log {
 
-// Non-owning type-erased wake target; must outlive queued logging until shutdown() or requestStop() + drainAll().
+// Non-owning type-erased wake target; must outlive queued logging until shutdown() or requestStop() + drainQueued().
 class AnyWakeableRef
 {
 public:

@@ -52,7 +52,7 @@ struct SinkModel final : SinkBase
     void flush() override { m_sink.flush(); }
     bool shouldLog(Level level) const noexcept override
     {
-        if constexpr (requires(const SinkT & s, Level l) { { s.shouldLog(l) } -> std::convertible_to<bool>; }) {
+        if constexpr (requires(const SinkT & sink, Level log_level) { { sink.shouldLog(log_level) } -> std::convertible_to<bool>; }) {
             return m_sink.shouldLog(level);
         } else {
             return true;
@@ -60,8 +60,8 @@ struct SinkModel final : SinkBase
     }
     void destroySelf() noexcept override
     {
-        std::pmr::polymorphic_allocator<SinkModel> alloc {&m_resource};
-        alloc.delete_object(this);
+        std::pmr::polymorphic_allocator<SinkModel> allocator {std::addressof(m_resource)};
+        allocator.delete_object(this);
     }
 
     std::pmr::memory_resource & m_resource;
@@ -73,25 +73,25 @@ struct PointerSinkAdapter
 {
     using SinkT = typename Ptr::element_type;
 
-    void write(const Record & record) { m_ptr->write(record); }
-    void flush() { m_ptr->flush(); }
+    void write(const Record & record) { m_sink_ptr->write(record); }
+    void flush() { m_sink_ptr->flush(); }
     bool shouldLog(Level level) const noexcept
     {
-        if constexpr (requires(const SinkT & s, Level l) { { s.shouldLog(l) } -> std::convertible_to<bool>; }) {
-            return m_ptr->shouldLog(level);
+        if constexpr (requires(const SinkT & sink, Level log_level) { { sink.shouldLog(log_level) } -> std::convertible_to<bool>; }) {
+            return m_sink_ptr->shouldLog(level);
         } else {
             return true;
         }
     }
 
-    Ptr m_ptr;
+    Ptr m_sink_ptr;
 };
 
 template <sink_c SinkT, typename... Args>
 SharedHandle<SinkBase> make_sink_model(std::pmr::memory_resource & resource, Args &&... args)
 {
-    std::pmr::polymorphic_allocator<SinkModel<SinkT>> alloc {&resource};
-    return SharedHandle<SinkBase>::adopt(alloc.template new_object<SinkModel<SinkT>>(resource, std::forward<Args>(args)...));
+    std::pmr::polymorphic_allocator<SinkModel<SinkT>> allocator {std::addressof(resource)};
+    return SharedHandle<SinkBase>::adopt(allocator.template new_object<SinkModel<SinkT>>(resource, std::forward<Args>(args)...));
 }
 
 } // namespace details
@@ -109,43 +109,44 @@ public:
 
     template <typename Handle>
     requires (not std::same_as<std::remove_cvref_t<Handle>, AnySink>)
-        and requires(const Handle & h) { { h.toAnySink() } noexcept -> std::same_as<AnySink>; }
+        and requires(const Handle & handle) { { handle.toAnySink() } noexcept -> std::same_as<AnySink>; }
     AnySink(const Handle & handle) noexcept : AnySink(handle.toAnySink()) {}
 
     template <sink_c T>
     requires std::derived_from<T, details::SinkBase>
-    AnySink(SharedHandle<T> sink_handle) noexcept :
-        m_storage(SharedHandle<details::SinkBase>::adopt(sink_handle.detach())) {}
+    AnySink(SharedHandle<T> sink_sh) noexcept :
+        m_sink_sh(SharedHandle<details::SinkBase>::adopt(sink_sh.detach())) {}
 
     template <sink_c T, typename Traits>
     requires (not (std::derived_from<T, details::SinkBase> and std::same_as<Traits, SharedHandleTraits<T>>))
-    AnySink(SharedHandle<T, Traits> sink_handle, std::pmr::memory_resource & resource = *std::pmr::get_default_resource())
+    AnySink(SharedHandle<T, Traits> sink_sh, std::pmr::memory_resource & resource = *std::pmr::get_default_resource())
     {
-        if (not sink_handle) { return; }
-        m_storage = details::make_sink_model<details::PointerSinkAdapter<SharedHandle<T, Traits>>>(resource, std::move(sink_handle));
+        if (not sink_sh) { return; }
+        m_sink_sh = details::make_sink_model<details::PointerSinkAdapter<SharedHandle<T, Traits>>>(resource, std::move(sink_sh));
     }
 
     template <sink_c T>
     AnySink(std::shared_ptr<T> sink_sp, std::pmr::memory_resource & resource = *std::pmr::get_default_resource())
     {
         if (not sink_sp) { return; }
-        m_storage = details::make_sink_model<details::PointerSinkAdapter<std::shared_ptr<T>>>(resource, std::move(sink_sp));
+        m_sink_sh = details::make_sink_model<details::PointerSinkAdapter<std::shared_ptr<T>>>(resource, std::move(sink_sp));
     }
 
     template <typename T>
     requires sink_c<std::remove_cvref_t<T>>
         and (not std::same_as<std::remove_cvref_t<T>, AnySink>)
-        and (not requires(const std::remove_cvref_t<T> & h) { { h.toAnySink() } noexcept -> std::same_as<AnySink>; })
+        and (not requires(const std::remove_cvref_t<T> & handle) { { handle.toAnySink() } noexcept -> std::same_as<AnySink>; })
     AnySink(T && sink, std::pmr::memory_resource & resource = *std::pmr::get_default_resource()) :
-        m_storage(details::make_sink_model<std::remove_cvref_t<T>>(resource, std::forward<T>(sink))) {}
-public:
-    explicit operator bool() const noexcept { return static_cast<bool>(m_storage); }
+        m_sink_sh(details::make_sink_model<std::remove_cvref_t<T>>(resource, std::forward<T>(sink))) {}
+
+    explicit operator bool() const noexcept { return static_cast<bool>(m_sink_sh); }
     bool operator==(const AnySink &) const noexcept = default;
-    void write(const Record & record) const { if (m_storage) { m_storage->write(record); } }
-    void flush() const { if (m_storage) { m_storage->flush(); } }
-    bool shouldLog(Level level) const noexcept { return m_storage and m_storage->shouldLog(level); }
+public:
+    void write(const Record & record) const { if (m_sink_sh) { m_sink_sh->write(record); } }
+    void flush() const { if (m_sink_sh) { m_sink_sh->flush(); } }
+    bool shouldLog(Level level) const noexcept { return m_sink_sh and m_sink_sh->shouldLog(level); }
 private:
-    SharedHandle<details::SinkBase> m_storage {};
+    SharedHandle<details::SinkBase> m_sink_sh {};
 };
 
 static_assert(sink_c<AnySink>);

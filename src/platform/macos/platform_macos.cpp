@@ -10,7 +10,7 @@ ConsoleCapabilities probe_console(ConsoleStream stream) noexcept
 {
     // Keep auto-detection conservative on macOS: Terminal.app advertises xterm-256color
     // without 24-bit TrueColor, while iTerm2/WezTerm/VS Code/Warp/Ghostty are matched in common.
-    return posix_details::probe_console_common(stream).m_caps;
+    return posix_details::probe_console_common(stream).m_capabilities;
 }
 
 void write_console(ConsoleStream stream, std::string_view utf8_text, bool) noexcept
@@ -25,14 +25,14 @@ void flush_console(ConsoleStream) noexcept
 
 std::uint64_t current_thread_id() noexcept
 {
-    std::uint64_t tid = 0;
-    if (::pthread_threadid_np(nullptr, &tid) == 0) { return tid; }
+    std::uint64_t thread_id = 0u;
+    if (::pthread_threadid_np(nullptr, &thread_id) == 0) { return thread_id; }
     return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(::pthread_self()));
 }
 
-LocalDateTime to_local_time(std::chrono::system_clock::time_point tp) noexcept
+LocalDateTime to_local_time(std::chrono::system_clock::time_point timestamp) noexcept
 {
-    return posix_details::to_local_time_common(tp);
+    return posix_details::to_local_time_common(timestamp);
 }
 
 } // namespace lcf::log::platform

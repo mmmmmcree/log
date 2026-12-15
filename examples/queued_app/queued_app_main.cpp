@@ -53,9 +53,9 @@ int main()
             .setTarget(llog::ConsoleTarget::eStdout)
             .setColorMode(llog::ColorMode::eAuto)
             .setSectionEnabled(llog::SectionKind::eSourceLocation, true));
-    auto sync_guard = llog::configure(sync_options);
-    if (not sync_guard) {
-        llog::error("Failed to configure sync log: {}", sync_guard.error().message());
+    auto expected_sync_guard = llog::configure(sync_options);
+    if (not expected_sync_guard) {
+        llog::error("Failed to configure sync log: {}", expected_sync_guard.error().message());
         return 1;
     }
 
@@ -98,27 +98,27 @@ int main()
             .setTarget(llog::ConsoleTarget::eStdout)
             .setColorMode(llog::ColorMode::eAuto));
 
-    const llog::StorageRequirements req = llog::get_storage_requirements(queued_options);
-    std::vector<std::byte> fixed_storage(req.getSizeInBytes() + req.getAlignment());
+    const llog::StorageRequirements requirements = llog::storage_requirements_of<llog::Logger>(queued_options);
+    std::vector<std::byte> fixed_storage(requirements.getSizeBytes() + requirements.getAlignment());
     std::pmr::monotonic_buffer_resource fixed_pool {
         fixed_storage.data(), fixed_storage.size(), std::pmr::null_memory_resource()};
     queued_options.setMemoryResource(fixed_pool);
-    auto queued_guard = llog::configure(queued_options);
-    if (not queued_guard) {
-        llog::error("Failed to configure queued log: {}", queued_guard.error().message());
+    auto expected_queued_guard = llog::configure(queued_options);
+    if (not expected_queued_guard) {
+        llog::error("Failed to configure queued log: {}", expected_queued_guard.error().message());
         return 1;
     }
 
     std::thread io_thread {[&wake_signal]() noexcept {
         while (not llog::is_stopped()) {
-            if (llog::dispatch_queued(16) == 0u and not llog::is_stop_requested()) { wake_signal.wait(); }
+            if (llog::dispatch_queued(16u) == 0u and not llog::is_stop_requested()) { wake_signal.wait(); }
         }
         llog::drain_queued();
     }};
 
     llog::info<llog::rainbow>(
         "=== Phase 2: Queued Mode (fixed PMR {} bytes, zero implicit heap allocs, app-owned thread) ===",
-        req.getSizeInBytes());
+        requirements.getSizeBytes());
     {
         std::array producers {
             std::thread {[] { demo::emit_network_burst(4); }},
@@ -133,6 +133,7 @@ int main()
     const bool ok = llog::version() == 1
         and not llog::has_pending()
         and llog::is_stopped()
-        and llog::get_dropped_count() == 0;
-    return ok ? 0 : 1;
+        and llog::get_dropped_count() == 0u;
+    if (ok) { return 0; }
+    return 1;
 }

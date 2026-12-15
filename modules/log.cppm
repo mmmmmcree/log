@@ -91,6 +91,7 @@ using lcf::log::rgb;
 using lcf::log::ColorStyle;
 using lcf::log::Palette;
 using lcf::log::StorageRequirements;
+using lcf::log::storage_requirements_of;
 using lcf::log::operator+;
 using lcf::log::Record;
 using lcf::log::FormatLocation;
@@ -112,7 +113,6 @@ using lcf::log::make_callback_sink;
 
 using lcf::log::Logger;
 using lcf::log::make_logger;
-using lcf::log::get_storage_requirements;
 using lcf::log::LogGuard;
 
 using lcf::log::sample_palette;

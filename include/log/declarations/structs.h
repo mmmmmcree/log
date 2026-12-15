@@ -11,7 +11,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <limits>
 #include <source_location>
 #include <span>
 #include <string_view>
@@ -51,9 +50,9 @@ template <std::integral Int>
 consteval Rgb parse_hex_rgb_int(Int value)
 {
     if constexpr (std::signed_integral<Int>) { if (value < 0) { invalid_hex_color_value(); } }
-    const auto u = static_cast<std::uint64_t>(value);
-    if (u > 0xFFFFFFu) { invalid_hex_color_value(); }
-    return rgb(static_cast<std::uint32_t>(u));
+    const auto unsigned_value = static_cast<std::uint64_t>(value);
+    if (unsigned_value > 0xFFFFFFu) { invalid_hex_color_value(); }
+    return rgb(static_cast<std::uint32_t>(unsigned_value));
 }
 
 } // namespace details
@@ -81,9 +80,9 @@ struct ColorStyle
     requires (N <= k_max_stops)
     consteval std::array<Rgb, N> toArray() const noexcept
     {
-        std::array<Rgb, N> out {};
-        std::ranges::copy_n(m_stops.begin(), N, out.begin());
-        return out;
+        std::array<Rgb, N> stops_array {};
+        std::ranges::copy_n(m_stops.begin(), N, stops_array.begin());
+        return stops_array;
     }
 
     TextStyle m_style = TextStyle::eDefault;
@@ -95,36 +94,26 @@ using Palette = std::vector<Rgb>;
 
 struct StorageRequirements
 {
-    template <typename Value>
-    static constexpr StorageRequirements for_type(std::size_t count = 1) noexcept
-    {
-        if (count == 0u) { return {}; }
-        if (count > std::numeric_limits<std::size_t>::max() / sizeof(Value)) {
-            return {std::numeric_limits<std::size_t>::max(), alignof(Value)};
-        }
-        return {sizeof(Value) * count, alignof(Value)};
-    }
-
     constexpr StorageRequirements & operator+=(StorageRequirements right) noexcept
     {
-        if (right.m_size_in_bytes == 0u) { return *this; }
+        if (right.m_size_bytes == 0u) { return *this; }
         const std::size_t alignment = std::max<std::size_t>(right.m_alignment, 1u);
-        const std::size_t padding = (alignment - m_size_in_bytes % alignment) % alignment;
-        m_size_in_bytes += padding + right.m_size_in_bytes;
+        const std::size_t padding = (alignment - m_size_bytes % alignment) % alignment;
+        const std::size_t available = SIZE_MAX - m_size_bytes;
+        if (padding > available or right.m_size_bytes > available - padding) { m_size_bytes = SIZE_MAX; }
+        else { m_size_bytes += padding + right.m_size_bytes; }
         m_alignment = std::max(m_alignment, alignment);
         return *this;
     }
-    constexpr std::size_t getSizeInBytes() const noexcept { return m_size_in_bytes; }
+
+    constexpr std::size_t getSizeBytes() const noexcept { return m_size_bytes; }
     constexpr std::size_t getAlignment() const noexcept { return m_alignment; }
-    constexpr bool isEmpty() const noexcept { return m_size_in_bytes == 0u; }
+    constexpr bool isEmpty() const noexcept { return m_size_bytes == 0u; }
     constexpr bool operator==(const StorageRequirements &) const noexcept = default;
 
-    std::size_t m_size_in_bytes = 0;
+    std::size_t m_size_bytes = 0;
     std::size_t m_alignment = 1;
 };
-
-constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept
-{ return left += right; }
 
 // Styling is deferred to terminal sinks so file/structured sinks receive unstyled UTF-8.
 struct Record
@@ -153,9 +142,9 @@ struct Record
 template <typename... Args>
 struct FormatLocation
 {
-    template <typename S>
-    requires std::convertible_to<const S &, std::string_view>
-    consteval FormatLocation(const S & format_str, std::source_location location = std::source_location::current()) :
+    template <typename StringT>
+    requires std::convertible_to<const StringT &, std::string_view>
+    consteval FormatLocation(const StringT & format_str, std::source_location location = std::source_location::current()) :
         m_format(format_str), m_location(location) {}
 
     constexpr std::string_view getFormatString() const noexcept { return m_format.get(); }

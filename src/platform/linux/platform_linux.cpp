@@ -10,14 +10,14 @@ namespace lcf::log::platform {
 
 ConsoleCapabilities probe_console(ConsoleStream stream) noexcept
 {
-    auto [caps, term] = posix_details::probe_console_common(stream);
-    if (not caps.m_supports_ansi or caps.m_supports_truecolor) { return caps; }
+    auto [capabilities, term] = posix_details::probe_console_common(stream);
+    if (not capabilities.m_supports_ansi or capabilities.m_supports_truecolor) { return capabilities; }
     // Linux / WSL / modern terminal emulators commonly support 24-bit SGR without setting COLORTERM.
-    caps.m_supports_truecolor = not posix_details::get_env_view("VTE_VERSION").empty()
+    capabilities.m_supports_truecolor = not posix_details::get_env_view("VTE_VERSION").empty()
         or not posix_details::get_env_view("KONSOLE_VERSION").empty()
         or posix_details::contains_ci(term, "256color")
         or posix_details::contains_ci(term, "xterm");
-    return caps;
+    return capabilities;
 }
 
 void write_console(ConsoleStream stream, std::string_view utf8_text, bool) noexcept
@@ -33,15 +33,15 @@ void flush_console(ConsoleStream) noexcept
 std::uint64_t current_thread_id() noexcept
 {
 #if defined(SYS_gettid)
-    const long tid = ::syscall(SYS_gettid);
-    if (tid > 0) { return static_cast<std::uint64_t>(tid); }
+    const long thread_id = ::syscall(SYS_gettid);
+    if (thread_id > 0) { return static_cast<std::uint64_t>(thread_id); }
 #endif
     return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(::pthread_self()));
 }
 
-LocalDateTime to_local_time(std::chrono::system_clock::time_point tp) noexcept
+LocalDateTime to_local_time(std::chrono::system_clock::time_point timestamp) noexcept
 {
-    return posix_details::to_local_time_common(tp);
+    return posix_details::to_local_time_common(timestamp);
 }
 
 } // namespace lcf::log::platform

@@ -1,6 +1,7 @@
 #include <log/error.h>
 #include <log/sinks.h>
 #include <log/utils/UniqueHandle.h>
+#include <log/utils/storage.h>
 
 #include "internal/runtime_config.h"
 
@@ -9,6 +10,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <filesystem>
+#include <memory>
 #include <memory_resource>
 #include <mutex>
 #include <string>
@@ -31,9 +33,9 @@ struct FileCloserTraits : DefaultUniqueHandleTraits<std::FILE *>
 
 using UniqueFile = UniqueHandle<std::FILE *, FileCloserTraits>;
 
-std::filesystem::path utf8_to_fs_path(std::string_view utf8);
+std::filesystem::path utf8_to_fs_path(std::string_view utf8_path);
 std::expected<UniqueFile, std::error_code> open_file(const std::filesystem::path & fs_path, bool truncate) noexcept;
-FormatOptions resolve_format(const FileSinkOptions & options);
+FormatOptions resolve_format(const FileSinkOptions & file_options);
 
 } // namespace
 
@@ -42,12 +44,12 @@ namespace details {
 struct FileSinkImpl final : SinkBase
 {
 public:
-    FileSinkImpl(std::string_view path, UniqueFile file, const FormatOptions & format, Level flush_level, Level level, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
+    FileSinkImpl(std::string_view file_path, UniqueFile file, const FormatOptions & format_options, Level flush_level, Level level, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
         m_resource(resource),
         m_filter(level),
-        m_path(path.data(), path.size(), &resource),
+        m_path(file_path, std::addressof(resource)),
         m_file(std::move(file)),
-        m_buffers(format, max_message_bytes, max_line_bytes, resource),
+        m_buffers(format_options, max_message_bytes, max_line_bytes, resource),
         m_flush_level(std::to_underlying(flush_level)) {}
 public:
     void write(const Record & record) override
@@ -75,16 +77,16 @@ public:
     bool shouldLog(Level level) const noexcept override { return m_filter.shouldLog(level); }
     void destroySelf() noexcept override
     {
-        std::pmr::polymorphic_allocator<FileSinkImpl> alloc {&m_resource};
-        alloc.delete_object(this);
+        std::pmr::polymorphic_allocator<FileSinkImpl> allocator {std::addressof(m_resource)};
+        allocator.delete_object(this);
     }
     void setLevel(Level level) noexcept { m_filter.setLevel(level); }
     Level getLevel() const noexcept { return m_filter.getLevel(); }
-    std::string_view getPath() const noexcept { return {m_path.data(), m_path.size()}; }
-    void setFormat(const FormatOptions & format)
+    std::string_view getPath() const noexcept { return m_path; }
+    void setFormat(const FormatOptions & format_options)
     {
         std::scoped_lock lock {m_mutex};
-        m_buffers.setFormat(format, m_resource);
+        m_buffers.setFormat(format_options, m_resource);
     }
     FormatOptions getFormat() const
     {
@@ -93,7 +95,11 @@ public:
     }
     void setFlushLevel(Level level) noexcept { m_flush_level.store(std::to_underlying(level), std::memory_order_relaxed); }
     Level getFlushLevel() const noexcept { return static_cast<Level>(m_flush_level.load(std::memory_order_relaxed)); }
-    void setFlushOnWrite(bool flush_on_write) noexcept { this->setFlushLevel(flush_on_write ? Level::eTrace : Level::eOff); }
+    void setFlushOnWrite(bool flush_on_write) noexcept
+    {
+        if (flush_on_write) { this->setFlushLevel(Level::eTrace); }
+        else { this->setFlushLevel(Level::eOff); }
+    }
     bool isFlushingOnWrite() const noexcept { return this->getFlushLevel() == Level::eTrace; }
 private:
     mutable std::mutex m_mutex {};
@@ -106,32 +112,31 @@ private:
     bool m_dirty = false;
 };
 
-StorageRequirements SinkAccess::file_storage_requirements(const FileSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept
+template <>
+StorageRequirements storage_requirements_of<FileSinkImpl>(const FileSinkOptions & file_options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept
 {
-    StorageRequirements req {};
-    req += StorageRequirements::for_type<FileSinkImpl>();
-    req += container_overhead(1u);
-    req += storage_for_string(options.getPath().size());
-    req += SinkFormatBuffers::storage_requirements(resolve_format(options), max_message_bytes, max_line_bytes);
-    return req;
+    return storage_requirements_of<FileSinkImpl>()
+        + container_overhead(1u)
+        + storage_for_string(file_options.getPath().size())
+        + storage_requirements_of<SinkFormatBuffers>(resolve_format(file_options), max_message_bytes, max_line_bytes);
 }
 
-std::expected<FileSink, std::error_code> SinkAccess::make_file_pmr(const FileSinkOptions & options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) noexcept
+std::expected<FileSink, std::error_code> SinkAccess::makeFilePmr(const FileSinkOptions & file_options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) noexcept
 {
-    if (options.getPath().empty()) { return std::unexpected(make_error_code(errc::empty_file_path)); }
+    if (file_options.getPath().empty()) { return std::unexpected(make_error_code(errc::empty_file_path)); }
     try {
-        const std::filesystem::path fs_path = utf8_to_fs_path(options.getPath());
-        if (const std::filesystem::path parent = fs_path.parent_path(); not parent.empty()) {
+        const std::filesystem::path fs_path = utf8_to_fs_path(file_options.getPath());
+        if (const std::filesystem::path parent_path = fs_path.parent_path(); not parent_path.empty()) {
             std::error_code ec;
-            std::filesystem::create_directories(parent, ec);
+            std::filesystem::create_directories(parent_path, ec);
             if (ec) { return std::unexpected(ec); }
         }
-        auto file = open_file(fs_path, options.isTruncating());
-        if (not file) { return std::unexpected(file.error()); }
-        std::pmr::polymorphic_allocator<FileSinkImpl> alloc {&resource};
-        return FileSink {SharedHandle<FileSinkImpl>::adopt(alloc.new_object<FileSinkImpl>(
-            options.getPath(), std::move(*file), resolve_format(options),
-            options.getFlushLevel(), options.getLevel(), max_message_bytes, max_line_bytes, resource))};
+        auto expected_file = open_file(fs_path, file_options.isTruncating());
+        if (not expected_file) { return std::unexpected(expected_file.error()); }
+        std::pmr::polymorphic_allocator<FileSinkImpl> allocator {std::addressof(resource)};
+        return FileSink {SharedHandle<FileSinkImpl>::adopt(allocator.new_object<FileSinkImpl>(
+            file_options.getPath(), std::move(*expected_file), resolve_format(file_options),
+            file_options.getFlushLevel(), file_options.getLevel(), max_message_bytes, max_line_bytes, resource))};
     } catch (const std::bad_alloc &) {
         return std::unexpected(make_error_code(errc::out_of_memory));
     } catch (...) {
@@ -141,42 +146,66 @@ std::expected<FileSink, std::error_code> SinkAccess::make_file_pmr(const FileSin
 
 } // namespace details
 
-void SharedHandleTraits<details::FileSinkImpl>::addRef(details::FileSinkImpl * ptr) noexcept
+void SharedHandleTraits<details::FileSinkImpl>::addRef(details::FileSinkImpl * impl_p) noexcept
 {
-    if (ptr) { ptr->addRef(); }
+    if (impl_p) { impl_p->addRef(); }
 }
 
-void SharedHandleTraits<details::FileSinkImpl>::release(details::FileSinkImpl * ptr) noexcept
+void SharedHandleTraits<details::FileSinkImpl>::release(details::FileSinkImpl * impl_p) noexcept
 {
-    if (ptr) { ptr->release(); }
+    if (impl_p) { impl_p->release(); }
 }
 
-AnySink FileSink::toAnySink() const noexcept { return AnySink {SharedHandle<details::SinkBase>::retain(m_impl.get())}; }
-void FileSink::write(const Record & record) { if (m_impl) { m_impl->write(record); } }
-void FileSink::flush() { if (m_impl) { m_impl->flush(); } }
-void FileSink::setLevel(Level level) noexcept { if (m_impl) { m_impl->setLevel(level); } }
-Level FileSink::getLevel() const noexcept { return m_impl ? m_impl->getLevel() : Level::eOff; }
-bool FileSink::shouldLog(Level level) const noexcept { return m_impl and m_impl->shouldLog(level); }
-std::string_view FileSink::getPath() const noexcept { return m_impl ? m_impl->getPath() : std::string_view {}; }
-void FileSink::setFormat(FormatOptions format) { if (m_impl) { m_impl->setFormat(format); } }
-FormatOptions FileSink::getFormat() const { return m_impl ? m_impl->getFormat() : FormatOptions::make_default_file(); }
-void FileSink::setFlushLevel(Level level) noexcept { if (m_impl) { m_impl->setFlushLevel(level); } }
-Level FileSink::getFlushLevel() const noexcept { return m_impl ? m_impl->getFlushLevel() : Level::eOff; }
-void FileSink::setFlushOnWrite(bool flush_on_write) noexcept { if (m_impl) { m_impl->setFlushOnWrite(flush_on_write); } }
-bool FileSink::isFlushingOnWrite() const noexcept { return m_impl and m_impl->isFlushingOnWrite(); }
+AnySink FileSink::toAnySink() const noexcept { return AnySink {SharedHandle<details::SinkBase>::retain(m_impl_sh.get())}; }
+void FileSink::write(const Record & record) { if (m_impl_sh) { m_impl_sh->write(record); } }
+void FileSink::flush() { if (m_impl_sh) { m_impl_sh->flush(); } }
+void FileSink::setLevel(Level level) noexcept { if (m_impl_sh) { m_impl_sh->setLevel(level); } }
+Level FileSink::getLevel() const noexcept
+{
+    if (not m_impl_sh) { return Level::eOff; }
+    return m_impl_sh->getLevel();
+}
+bool FileSink::shouldLog(Level level) const noexcept { return m_impl_sh and m_impl_sh->shouldLog(level); }
+std::string_view FileSink::getPath() const noexcept
+{
+    if (not m_impl_sh) { return {}; }
+    return m_impl_sh->getPath();
+}
+void FileSink::setFormat(FormatOptions format_options) { if (m_impl_sh) { m_impl_sh->setFormat(format_options); } }
+FormatOptions FileSink::getFormat() const
+{
+    if (not m_impl_sh) { return FormatOptions::make_default_file(); }
+    return m_impl_sh->getFormat();
+}
+void FileSink::setFlushLevel(Level level) noexcept { if (m_impl_sh) { m_impl_sh->setFlushLevel(level); } }
+Level FileSink::getFlushLevel() const noexcept
+{
+    if (not m_impl_sh) { return Level::eOff; }
+    return m_impl_sh->getFlushLevel();
+}
+void FileSink::setFlushOnWrite(bool flush_on_write) noexcept { if (m_impl_sh) { m_impl_sh->setFlushOnWrite(flush_on_write); } }
+bool FileSink::isFlushingOnWrite() const noexcept { return m_impl_sh and m_impl_sh->isFlushingOnWrite(); }
 
 std::expected<FileSink, std::error_code> make_file_sink(const FileSinkOptions & options, std::pmr::memory_resource & resource) noexcept
 {
-    return details::SinkAccess::make_file_pmr(options, config::k_default_max_message_bytes, config::k_default_max_line_bytes, resource);
+    return details::SinkAccess::makeFilePmr(options, config::k_default_max_message_bytes, config::k_default_max_line_bytes, resource);
+}
+
+template <>
+StorageRequirements storage_requirements_of<FileSink>(const FileSinkOptions & file_options) noexcept
+{
+    if (file_options.getPath().empty()) { return {}; }
+    return details::storage_requirements_of<details::FileSinkImpl>(
+        file_options, config::k_default_max_message_bytes, config::k_default_max_line_bytes);
 }
 
 namespace {
 
-std::filesystem::path utf8_to_fs_path(std::string_view utf8)
+std::filesystem::path utf8_to_fs_path(std::string_view utf8_path)
 {
-    std::u8string u8(utf8.size(), u8'\0');
-    stdr::transform(utf8, u8.begin(), [](char ch) noexcept { return static_cast<char8_t>(static_cast<unsigned char>(ch)); });
-    return std::filesystem::path {std::move(u8)};
+    std::u8string u8_path(utf8_path.size(), u8'\0');
+    stdr::transform(utf8_path, u8_path.begin(), [](char ch) noexcept { return static_cast<char8_t>(static_cast<unsigned char>(ch)); });
+    return std::filesystem::path {std::move(u8_path)};
 }
 
 std::expected<UniqueFile, std::error_code> open_file(const std::filesystem::path & fs_path, bool truncate) noexcept
@@ -184,22 +213,27 @@ std::expected<UniqueFile, std::error_code> open_file(const std::filesystem::path
     errno = 0;
 #if defined(_WIN32)
     // _wfsopen with _SH_DENYNO allows concurrent readers while the log file remains open.
-    const wchar_t * mode = truncate ? L"wb" : L"ab";
-    std::FILE * file_p = ::_wfsopen(fs_path.c_str(), mode, _SH_DENYNO);
+    const wchar_t * open_mode_p = L"ab";
+    if (truncate) { open_mode_p = L"wb"; }
+    std::FILE * file_p = ::_wfsopen(fs_path.c_str(), open_mode_p, _SH_DENYNO);
 #else
-    const char * mode = truncate ? "wb" : "ab";
-    std::FILE * file_p = std::fopen(fs_path.c_str(), mode);
+    const char * open_mode_p = "ab";
+    if (truncate) { open_mode_p = "wb"; }
+    std::FILE * file_p = std::fopen(fs_path.c_str(), open_mode_p);
 #endif
     if (file_p == nullptr) {
-        const int open_err = errno;
-        return std::unexpected(open_err != 0 ? std::error_code {open_err, std::generic_category()} : make_error_code(errc::file_open_failed));
+        if (const int open_errno = errno; open_errno != 0) {
+            return std::unexpected(std::error_code {open_errno, std::generic_category()});
+        }
+        return std::unexpected(make_error_code(errc::file_open_failed));
     }
     return UniqueFile {file_p};
 }
 
-FormatOptions resolve_format(const FileSinkOptions & options)
+FormatOptions resolve_format(const FileSinkOptions & file_options)
 {
-    return options.hasCustomFormat() ? *options.getFormat() : FormatOptions::make_default_file();
+    if (file_options.hasCustomFormat()) { return *file_options.getFormat(); }
+    return FormatOptions::make_default_file();
 }
 
 } // namespace

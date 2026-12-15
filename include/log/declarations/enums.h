@@ -77,9 +77,9 @@ enum class SectionColorMode : std::uint8_t
     eAccent = 6,
 };
 
-inline constexpr std::size_t k_loggable_level_count = 6;
-inline constexpr std::size_t k_level_count = 7;
-inline constexpr std::size_t k_section_kind_count = 7;
+inline constexpr std::size_t k_loggable_level_count = 6u;
+inline constexpr std::size_t k_level_count = 7u;
+inline constexpr std::size_t k_section_kind_count = 7u;
 inline constexpr Level k_compiled_min_level = static_cast<Level>(LCF_LOG_ACTIVE_LEVEL);
 
 inline constexpr TextStyle default_style = TextStyle::eDefault;
@@ -106,8 +106,8 @@ constexpr std::string_view level_name(Level level) noexcept
     constexpr std::array<std::string_view, k_level_count> k_names {
         "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "CRIT", "OFF",
     };
-    const auto idx = level_index(level);
-    return idx < k_names.size() ? k_names[idx] : std::string_view {"UNKNOWN"};
+    if (const std::size_t index = level_index(level); index < k_names.size()) { return k_names[index]; }
+    return "UNKNOWN";
 }
 
 constexpr std::string_view level_short_name(Level level) noexcept
@@ -115,8 +115,8 @@ constexpr std::string_view level_short_name(Level level) noexcept
     constexpr std::array<std::string_view, k_level_count> k_names {
         "TRC", "DBG", "INF", "WRN", "ERR", "CRT", "OFF",
     };
-    const auto idx = level_index(level);
-    return idx < k_names.size() ? k_names[idx] : std::string_view {"???"};
+    if (const std::size_t index = level_index(level); index < k_names.size()) { return k_names[index]; }
+    return "???";
 }
 
 } // namespace lcf::log

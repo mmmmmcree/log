@@ -44,6 +44,18 @@ namespace stdv = std::views;
 
 namespace {
 
+template <typename Target, typename... Args>
+concept can_query_storage = requires(Args... args) { llog::storage_requirements_of<Target>(args...); };
+
+static_assert(not can_query_storage<llog::Logger> and not can_query_storage<llog::ConsoleSink> and not can_query_storage<llog::FileSink>);
+static_assert(not can_query_storage<llog::Logger, std::size_t> and not can_query_storage<llog::ConsoleSink, std::size_t> and not can_query_storage<llog::FileSink, std::size_t>);
+static_assert(not can_query_storage<llog::Logger, llog::ConsoleSinkOptions> and not can_query_storage<llog::Logger, llog::FileSinkOptions>);
+static_assert(not can_query_storage<llog::ConsoleSink, llog::LogOptions> and not can_query_storage<llog::ConsoleSink, llog::FileSinkOptions>);
+static_assert(not can_query_storage<llog::FileSink, llog::LogOptions> and not can_query_storage<llog::FileSink, llog::ConsoleSinkOptions>);
+static_assert(not can_query_storage<char, llog::LogOptions> and not can_query_storage<char, llog::ConsoleSinkOptions> and not can_query_storage<char, llog::FileSinkOptions>);
+static_assert(llog::storage_requirements_of<char>(1024u).getSizeBytes() == 1024u);
+static_assert(llog::storage_requirements_of<llog::Rgb>().getSizeBytes() == sizeof(llog::Rgb));
+
 std::string read_and_remove_file(const std::filesystem::path & path)
 {
     std::ifstream ifs {path, std::ios::binary};
@@ -72,14 +84,14 @@ public:
 private:
     void * do_allocate(std::size_t bytes, std::size_t alignment) override
     {
-        void * ptr = m_upstream_p->allocate(bytes, alignment);
-        m_alloc_count.fetch_add(1, std::memory_order_relaxed);
+        void * block_p = m_upstream_p->allocate(bytes, alignment);
+        m_alloc_count.fetch_add(1u, std::memory_order_relaxed);
         m_alloc_bytes.fetch_add(bytes, std::memory_order_relaxed);
-        return ptr;
+        return block_p;
     }
-    void do_deallocate(void * ptr, std::size_t bytes, std::size_t alignment) override
+    void do_deallocate(void * block_p, std::size_t bytes, std::size_t alignment) override
     {
-        m_upstream_p->deallocate(ptr, bytes, alignment);
+        m_upstream_p->deallocate(block_p, bytes, alignment);
     }
     bool do_is_equal(const std::pmr::memory_resource & other) const noexcept override
     {
@@ -118,20 +130,20 @@ TEST(Error, CustomErrorCategoryAndCodes)
 
 TEST(Presets, SamplePaletteAndWrap)
 {
-    const auto & vc = llog::presets::k_violet_cyan;
-    ASSERT_EQ(vc.size(), 3u);
-    EXPECT_EQ(llog::sample_palette(vc, 0.0), llog::rgb(0x9566FF));
-    EXPECT_EQ(llog::sample_palette(vc, 0.5), llog::rgb(0x478FFF));
-    EXPECT_EQ(llog::sample_palette(vc, 1.0), llog::rgb(0x03EDF9));
+    const auto & violet_cyan_palette = llog::presets::k_violet_cyan;
+    ASSERT_EQ(violet_cyan_palette.size(), 3u);
+    EXPECT_EQ(llog::sample_palette(violet_cyan_palette, 0.0), llog::rgb(0x9566FF));
+    EXPECT_EQ(llog::sample_palette(violet_cyan_palette, 0.5), llog::rgb(0x478FFF));
+    EXPECT_EQ(llog::sample_palette(violet_cyan_palette, 1.0), llog::rgb(0x03EDF9));
 
-    EXPECT_EQ(llog::sample_palette(vc, 0.0, true), llog::rgb(0x9566FF));
-    EXPECT_EQ(llog::sample_palette(vc, 0.5, true), llog::rgb(0x03EDF9));
+    EXPECT_EQ(llog::sample_palette(violet_cyan_palette, 0.0, true), llog::rgb(0x9566FF));
+    EXPECT_EQ(llog::sample_palette(violet_cyan_palette, 0.5, true), llog::rgb(0x03EDF9));
 
-    const auto & prism = llog::presets::k_prism_rainbow;
-    ASSERT_EQ(prism.size(), 9u);
-    EXPECT_EQ(prism.front(), prism.back());
-    EXPECT_EQ(llog::sample_palette(prism, 0.0, true), prism.front());
-    EXPECT_EQ(llog::sample_palette(prism, 1.0, true), prism.front());
+    const auto & prism_rainbow_palette = llog::presets::k_prism_rainbow;
+    ASSERT_EQ(prism_rainbow_palette.size(), 9u);
+    EXPECT_EQ(prism_rainbow_palette.front(), prism_rainbow_palette.back());
+    EXPECT_EQ(llog::sample_palette(prism_rainbow_palette, 0.0, true), prism_rainbow_palette.front());
+    EXPECT_EQ(llog::sample_palette(prism_rainbow_palette, 1.0, true), prism_rainbow_palette.front());
 }
 
 TEST(Structs, AccessorsAggregatesStructuredBindingsAndConstexprTables)
@@ -164,31 +176,31 @@ TEST(Structs, AccessorsAggregatesStructuredBindingsAndConstexprTables)
     EXPECT_EQ(hex_style.getStops().size(), 1u);
     EXPECT_EQ(hex_style.getStops().front(), color);
 
-    constexpr llog::StorageRequirements req = llog::StorageRequirements::for_type<std::uint64_t>(4);
-    static_assert(not req.isEmpty());
-    static_assert(req.getSizeInBytes() == sizeof(std::uint64_t) * 4 and req.getAlignment() == alignof(std::uint64_t));
-    const auto [bytes, align] = req;
-    EXPECT_EQ(bytes, req.getSizeInBytes());
-    EXPECT_EQ(align, req.getAlignment());
+    constexpr llog::StorageRequirements requirements = llog::storage_requirements_of<std::uint64_t>(4u);
+    static_assert(not requirements.isEmpty());
+    static_assert(requirements.getSizeBytes() == sizeof(std::uint64_t) * 4u and requirements.getAlignment() == alignof(std::uint64_t));
+    const auto [bytes, align] = requirements;
+    EXPECT_EQ(bytes, requirements.getSizeBytes());
+    EXPECT_EQ(align, requirements.getAlignment());
 
-    const llog::Record rec {
+    const llog::Record record {
         .m_timestamp = llog::Record::clock_t::now(),
         .m_level = llog::Level::eWarn,
         .m_logger_name = "core",
         .m_message = "payload",
         .m_location = std::source_location::current(),
-        .m_thread_id = 12,
+        .m_thread_id = 12u,
         .m_style = llog::TextStyle::eAccent,
     };
-    const auto [ts, lvl, name, msg, loc, tid, style, pal] = rec;
-    EXPECT_EQ(rec.getTimestamp(), ts);
-    EXPECT_EQ(rec.getLevel(), lvl);
-    EXPECT_EQ(rec.getLoggerName(), name);
-    EXPECT_EQ(rec.getMessage(), msg);
-    EXPECT_EQ(rec.getLocation().line(), loc.line());
-    EXPECT_EQ(rec.getThreadId(), tid);
-    EXPECT_EQ(rec.getStyle(), style);
-    EXPECT_TRUE(rec.getCustomPalette().empty() and pal.empty());
+    const auto [timestamp, level, logger_name, message, location, thread_id, style, custom_palette] = record;
+    EXPECT_EQ(record.getTimestamp(), timestamp);
+    EXPECT_EQ(record.getLevel(), level);
+    EXPECT_EQ(record.getLoggerName(), logger_name);
+    EXPECT_EQ(record.getMessage(), message);
+    EXPECT_EQ(record.getLocation().line(), location.line());
+    EXPECT_EQ(record.getThreadId(), thread_id);
+    EXPECT_EQ(record.getStyle(), style);
+    EXPECT_TRUE(record.getCustomPalette().empty() and custom_palette.empty());
 
     EXPECT_EQ(llog::SectionOptions::message().getColor(), std::nullopt);
     EXPECT_EQ(llog::SectionOptions::message().setColor(color).getColor(), color);
@@ -211,34 +223,34 @@ TEST(Color, ApplyGradientPreservesUtf8Codepoints)
 
 TEST(Format, DefaultOrderPlacesSourceLocationAtEndWithDistinctColors)
 {
-    llog::Record rec {
+    llog::Record record {
         .m_timestamp = llog::Record::clock_t::now(),
         .m_level = llog::Level::eInfo,
         .m_logger_name = "demo_app",
         .m_message = "hello world",
         .m_location = std::source_location::current(),
-        .m_thread_id = 42,
+        .m_thread_id = 42u,
     };
 
-    auto fmt = llog::FormatOptions::make_default();
-    fmt.setSectionEnabled(llog::SectionKind::eSourceLocation, true);
+    auto format_options = llog::FormatOptions::make_default();
+    format_options.setSectionEnabled(llog::SectionKind::eSourceLocation, true);
 
-    const std::string plain = llog::format_record_plain(rec, fmt);
+    const std::string plain = llog::format_record_plain(record, format_options);
     const std::size_t name_pos = plain.find("[demo_app]");
     const std::size_t level_pos = plain.find("[INFO ]");
-    const std::size_t msg_pos = plain.find("hello world");
-    const std::size_t loc_pos = plain.find("(headers_test.cpp:");
+    const std::size_t message_pos = plain.find("hello world");
+    const std::size_t location_pos = plain.find("(headers_test.cpp:");
 
     ASSERT_NE(name_pos, std::string::npos);
     ASSERT_NE(level_pos, std::string::npos);
-    ASSERT_NE(msg_pos, std::string::npos);
-    ASSERT_NE(loc_pos, std::string::npos);
+    ASSERT_NE(message_pos, std::string::npos);
+    ASSERT_NE(location_pos, std::string::npos);
     EXPECT_LT(name_pos, level_pos);
-    EXPECT_LT(level_pos, msg_pos);
-    EXPECT_LT(msg_pos, loc_pos);
+    EXPECT_LT(level_pos, message_pos);
+    EXPECT_LT(message_pos, location_pos);
 
     const auto theme = llog::presets::make_neon_prism_theme();
-    const std::string ansi = llog::format_record_ansi(rec, fmt, theme);
+    const std::string ansi = llog::format_record_ansi(record, format_options, theme);
     EXPECT_NE(ansi.find("\x1b[38;2;84;135;126m"), std::string::npos);
     EXPECT_NE(ansi.find("\x1b[38;2;78;196;207m"), std::string::npos);
     EXPECT_NE(ansi.find("\x1b[38;2;154;134;184m"), std::string::npos);
@@ -247,54 +259,54 @@ TEST(Format, DefaultOrderPlacesSourceLocationAtEndWithDistinctColors)
 
 TEST(Format, OptionalSectionsCanAllBeDisabledWhileMessageRemainsMandatory)
 {
-    llog::Record rec {
+    llog::Record record {
         .m_timestamp = llog::Record::clock_t::now(),
         .m_level = llog::Level::eError,
         .m_logger_name = "app",
         .m_message = "only payload",
         .m_location = std::source_location::current(),
-        .m_thread_id = 99,
+        .m_thread_id = 99u,
     };
 
-    auto msg_sec = llog::SectionOptions::message();
-    EXPECT_TRUE(msg_sec.isRequired());
-    EXPECT_FALSE(msg_sec.isOptional());
-    msg_sec.setEnabled(false);
-    EXPECT_TRUE(msg_sec.isEnabled());
+    auto message_section = llog::SectionOptions::message();
+    EXPECT_TRUE(message_section.isRequired());
+    EXPECT_FALSE(message_section.isOptional());
+    message_section.setEnabled(false);
+    EXPECT_TRUE(message_section.isEnabled());
 
-    llog::FormatOptions only_message;
-    only_message
+    llog::FormatOptions only_message_format;
+    only_message_format
         .setSectionEnabled(llog::SectionKind::eTimestamp, false)
         .setSectionEnabled(llog::SectionKind::eThreadId, false)
         .setSectionEnabled(llog::SectionKind::eLoggerName, false)
         .setSectionEnabled(llog::SectionKind::eLevel, false)
         .setSectionEnabled(llog::SectionKind::eSourceLocation, false)
         .setSectionEnabled(llog::SectionKind::eMessage, false);
-    EXPECT_TRUE(only_message.isSectionEnabled(llog::SectionKind::eMessage));
-    EXPECT_EQ(llog::format_record_plain(rec, only_message), "only payload\n");
+    EXPECT_TRUE(only_message_format.isSectionEnabled(llog::SectionKind::eMessage));
+    EXPECT_EQ(llog::format_record_plain(record, only_message_format), "only payload\n");
 
-    auto missing_msg = llog::FormatOptions::from_sections({llog::SectionOptions::level("[{1}]")});
-    EXPECT_EQ(llog::format_record_plain(rec, missing_msg), "[ERR] only payload\n");
+    auto missing_message_format = llog::FormatOptions::from_sections({llog::SectionOptions::level("[{1}]")});
+    EXPECT_EQ(llog::format_record_plain(record, missing_message_format), "[ERR] only payload\n");
 
-    missing_msg.setSectionOrder({llog::SectionKind::eLoggerName});
-    EXPECT_EQ(llog::format_record_plain(rec, missing_msg), "[app] only payload\n");
+    missing_message_format.setSectionOrder({llog::SectionKind::eLoggerName});
+    EXPECT_EQ(llog::format_record_plain(record, missing_message_format), "[app] only payload\n");
 
-    missing_msg.clearSections();
-    EXPECT_EQ(llog::format_record_plain(rec, missing_msg), "only payload\n");
+    missing_message_format.clearSections();
+    EXPECT_EQ(llog::format_record_plain(record, missing_message_format), "only payload\n");
 }
 
 TEST(Format, CustomSectionOrderFormatColorsAndInvalidFormatFallback)
 {
-    llog::Record rec {
+    llog::Record record {
         .m_timestamp = llog::Record::clock_t::now(),
         .m_level = llog::Level::eWarn,
         .m_logger_name = "net",
         .m_message = "packet delayed",
         .m_location = std::source_location::current(),
-        .m_thread_id = 7,
+        .m_thread_id = 7u,
     };
 
-    auto fmt = llog::FormatOptions::from_sections({
+    auto format_options = llog::FormatOptions::from_sections({
         llog::SectionOptions::level("<{1}>"),
         llog::SectionOptions::thread_id("T{:03}").setColor(llog::rgb(0x112233)),
         llog::SectionOptions::logger_name("{{{}}}").setPalette(llog::presets::k_rose_ice),
@@ -303,25 +315,25 @@ TEST(Format, CustomSectionOrderFormatColorsAndInvalidFormatFallback)
         llog::SectionOptions::source_location("@{}:{}").setColor(llog::rgb(0x778899)),
     });
 
-    const std::string plain = llog::format_record_plain(rec, fmt);
+    const std::string plain = llog::format_record_plain(record, format_options);
     EXPECT_EQ(plain.find("<WRN> T007 {net} | packet delayed @headers_test.cpp:"), 0u);
 
-    const std::string ansi = llog::format_record_ansi(rec, fmt, llog::presets::make_neon_prism_theme());
+    const std::string ansi = llog::format_record_ansi(record, format_options, llog::presets::make_neon_prism_theme());
     EXPECT_NE(ansi.find("\x1b[38;2;17;34;51mT007\x1b[0m"), std::string::npos);
     EXPECT_NE(ansi.find("\x1b[38;2;68;85;102m|\x1b[0m"), std::string::npos);
     EXPECT_NE(ansi.find("\x1b[38;2;119;136;153m@headers_test.cpp:"), std::string::npos);
 
-    fmt.setSectionOrder({
+    format_options.setSectionOrder({
         llog::SectionKind::eSourceLocation,
         llog::SectionKind::eLevel,
         llog::SectionKind::eMessage,
     });
-    const std::string reordered = llog::format_record_plain(rec, fmt);
+    const std::string reordered = llog::format_record_plain(record, format_options);
     EXPECT_EQ(reordered.find("@headers_test.cpp:"), 0u);
     EXPECT_LT(reordered.find("<WRN>"), reordered.find("packet delayed"));
 
-    fmt.setSectionFormat(llog::SectionKind::eLevel, "{unclosed");
-    const std::string safe = llog::format_record_plain(rec, fmt);
+    format_options.setSectionFormat(llog::SectionKind::eLevel, "{unclosed");
+    const std::string safe = llog::format_record_plain(record, format_options);
     EXPECT_NE(safe.find("[WARN ]"), std::string::npos);
 }
 
@@ -334,9 +346,9 @@ TEST(CompileLevel, CompiledOutLevelsAreNoOps)
     EXPECT_TRUE(llog::is_compiled_level(llog::Level::eInfo));
 #endif
 
-    std::vector<llog::Level> captured;
-    auto sink = llog::make_callback_sink([&](const llog::Record & rec) {
-        captured.push_back(rec.m_level);
+    std::vector<llog::Level> captured_levels;
+    auto sink = llog::make_callback_sink([&](const llog::Record & record) {
+        captured_levels.push_back(record.m_level);
     });
 
     llog::LogOptions options;
@@ -345,9 +357,9 @@ TEST(CompileLevel, CompiledOutLevelsAreNoOps)
         .disableConsole()
         .addSink(sink);
 
-    auto created = llog::make_logger(options);
-    ASSERT_TRUE(created.has_value());
-    auto logger = std::move(*created);
+    auto expected_logger = llog::make_logger(options);
+    ASSERT_TRUE(expected_logger.has_value());
+    auto logger = std::move(*expected_logger);
     EXPECT_TRUE(static_cast<bool>(logger));
 
     logger.trace("trace {}", 1);
@@ -355,12 +367,12 @@ TEST(CompileLevel, CompiledOutLevelsAreNoOps)
     logger.info("info {}", 3);
     logger.warn("warn {}", 4);
 
-    std::vector<llog::Level> expected;
-    if constexpr (llog::is_compiled_level(llog::Level::eTrace)) { expected.push_back(llog::Level::eTrace); }
-    if constexpr (llog::is_compiled_level(llog::Level::eDebug)) { expected.push_back(llog::Level::eDebug); }
-    if constexpr (llog::is_compiled_level(llog::Level::eInfo)) { expected.push_back(llog::Level::eInfo); }
-    if constexpr (llog::is_compiled_level(llog::Level::eWarn)) { expected.push_back(llog::Level::eWarn); }
-    EXPECT_EQ(captured, expected);
+    std::vector<llog::Level> expected_levels;
+    if constexpr (llog::is_compiled_level(llog::Level::eTrace)) { expected_levels.push_back(llog::Level::eTrace); }
+    if constexpr (llog::is_compiled_level(llog::Level::eDebug)) { expected_levels.push_back(llog::Level::eDebug); }
+    if constexpr (llog::is_compiled_level(llog::Level::eInfo)) { expected_levels.push_back(llog::Level::eInfo); }
+    if constexpr (llog::is_compiled_level(llog::Level::eWarn)) { expected_levels.push_back(llog::Level::eWarn); }
+    EXPECT_EQ(captured_levels, expected_levels);
 }
 
 TEST(Memory, FixedPmrResourceZeroAllocationsOnSteadyStateAndOomHandling)
@@ -370,64 +382,64 @@ TEST(Memory, FixedPmrResourceZeroAllocationsOnSteadyStateAndOomHandling)
     std::filesystem::remove(tmp_path, ec);
 
     {
-        std::array<std::byte, 32> tiny_buf {};
+        std::array<std::byte, 32> tiny_buffer {};
         std::pmr::monotonic_buffer_resource tiny_pool {
-            tiny_buf.data(), tiny_buf.size(), std::pmr::null_memory_resource()};
-        llog::LogOptions tiny_opts;
-        tiny_opts.setLoggerName("tiny")
+            tiny_buffer.data(), tiny_buffer.size(), std::pmr::null_memory_resource()};
+        llog::LogOptions tiny_options;
+        tiny_options.setLoggerName("tiny")
             .setDispatchMode(llog::DispatchMode::eQueued)
-            .setQueueCapacity(16)
+            .setQueueCapacity(16u)
             .setMemoryResource(tiny_pool)
             .disableConsole();
-        auto res = llog::make_logger(tiny_opts);
-        ASSERT_FALSE(res.has_value());
-        EXPECT_EQ(res.error(), llog::errc::out_of_memory);
+        auto expected_tiny_logger = llog::make_logger(tiny_options);
+        ASSERT_FALSE(expected_tiny_logger.has_value());
+        EXPECT_EQ(expected_tiny_logger.error(), llog::errc::out_of_memory);
     }
 
     llog::LogOptions options;
     options.setLoggerName("pmr_queued")
         .setLevel(llog::Level::eInfo)
         .setDispatchMode(llog::DispatchMode::eQueued)
-        .setQueueCapacity(32)
-        .setBatchCapacity(8)
-        .setMaxMessageBytes(128)
-        .setMaxLineBytes(512)
+        .setQueueCapacity(32u)
+        .setBatchCapacity(8u)
+        .setMaxMessageBytes(128u)
+        .setMaxLineBytes(512u)
         .setTheme(llog::presets::make_neon_prism_theme().setRainbowQuotedStrings(true))
         .disableConsole()
         .addFile(llog::FileSinkOptions {tmp_path.string()}
             .setTruncate(true)
             .setFlushOnWrite(false));
 
-    const llog::StorageRequirements req = llog::get_storage_requirements(options);
-    ASSERT_GT(req.getSizeInBytes(), 0u);
+    const llog::StorageRequirements requirements = llog::storage_requirements_of<llog::Logger>(options);
+    ASSERT_GT(requirements.getSizeBytes(), 0u);
 
-    std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
+    std::vector<std::byte> storage(requirements.getSizeBytes() + requirements.getAlignment());
     std::pmr::monotonic_buffer_resource pool {
         storage.data(), storage.size(), std::pmr::null_memory_resource()};
-    CountingMemoryResource counting_res {pool};
-    options.setMemoryResource(counting_res);
+    CountingMemoryResource counting_resource {pool};
+    options.setMemoryResource(counting_resource);
 
     {
-        auto created = llog::make_logger(options);
-        ASSERT_TRUE(created.has_value()) << created.error().message();
-        auto logger = std::move(*created);
-        EXPECT_GT(counting_res.getAllocCount(), 0u);
+        auto expected_logger = llog::make_logger(options);
+        ASSERT_TRUE(expected_logger.has_value()) << expected_logger.error().message();
+        auto logger = std::move(*expected_logger);
+        EXPECT_GT(counting_resource.getAllocCount(), 0u);
 
-        counting_res.resetCounters();
-        stdr::for_each(stdv::iota(0, 20), [&](int i) {
-            logger.info<llog::rainbow>("固定资源日志 #{} \"quoted\" UTF-8 彩虹", i);
+        counting_resource.resetCounters();
+        stdr::for_each(stdv::iota(0, 20), [&](int message_index) {
+            logger.info<llog::rainbow>("固定资源日志 #{} \"quoted\" UTF-8 彩虹", message_index);
         });
-        const std::string long_msg(300, 'A');
-        logger.warn("overflow: {}", long_msg);
+        const std::string long_message(300u, 'A');
+        logger.warn("overflow: {}", long_message);
 
-        EXPECT_EQ(logger.dispatchQueued(8), 8u);
+        EXPECT_EQ(logger.dispatchQueued(8u), 8u);
 
         logger.requestStop();
         EXPECT_EQ(logger.drainQueued(), 13u);
         EXPECT_TRUE(logger.isStopped());
 
-        EXPECT_EQ(counting_res.getAllocCount(), 0u);
-        EXPECT_EQ(counting_res.getAllocBytes(), 0u);
+        EXPECT_EQ(counting_resource.getAllocCount(), 0u);
+        EXPECT_EQ(counting_resource.getAllocBytes(), 0u);
     }
 
     const std::string content = read_and_remove_file(tmp_path);
@@ -451,16 +463,18 @@ TEST(Logger, NttpStylesLevelFilteringAndSourceLocation)
     };
 
     std::vector<Captured> records;
-    auto sink = llog::make_callback_sink([&](const llog::Record & rec) {
+    auto sink = llog::make_callback_sink([&](const llog::Record & record) {
+        llog::Rgb first_custom_stop {};
+        if (not record.m_custom_palette.empty()) { first_custom_stop = record.m_custom_palette.front(); }
         records.push_back(Captured {
-            .m_level = rec.m_level,
-            .m_logger_name = std::string {rec.m_logger_name},
-            .m_message = std::string {rec.m_message},
-            .m_file = rec.m_location.file_name(),
-            .m_line = rec.m_location.line(),
-            .m_style = rec.m_style,
-            .m_custom_stop_count = rec.m_custom_palette.size(),
-            .m_first_custom_stop = rec.m_custom_palette.empty() ? llog::Rgb {} : rec.m_custom_palette.front(),
+            .m_level = record.m_level,
+            .m_logger_name = std::string {record.m_logger_name},
+            .m_message = std::string {record.m_message},
+            .m_file = record.m_location.file_name(),
+            .m_line = record.m_location.line(),
+            .m_style = record.m_style,
+            .m_custom_stop_count = record.m_custom_palette.size(),
+            .m_first_custom_stop = first_custom_stop,
         });
     });
 
@@ -470,9 +484,9 @@ TEST(Logger, NttpStylesLevelFilteringAndSourceLocation)
         .disableConsole()
         .addSink(sink);
 
-    auto created = llog::make_logger(options);
-    ASSERT_TRUE(created.has_value());
-    auto logger = std::move(*created);
+    auto expected_logger = llog::make_logger(options);
+    ASSERT_TRUE(expected_logger.has_value());
+    auto logger = std::move(*expected_logger);
 
     logger.trace("ignored {}", 1);
     logger.debug<llog::rainbow>("ignored {}", 2);
@@ -512,14 +526,14 @@ TEST(Logger, NttpStylesLevelFilteringAndSourceLocation)
     EXPECT_EQ(records[6].m_custom_stop_count, 1u);
     EXPECT_EQ(records[6].m_first_custom_stop, (llog::Rgb {0x3E, 0xB4, 0x98}));
 
-    static_assert(llog::rgb(0x3eb498) == llog::Rgb {62, 180, 152});
+    static_assert(llog::rgb(0x3eb498) == llog::Rgb {62u, 180u, 152u});
     const std::array<llog::Rgb, 1> single_mint {llog::rgb(0x3eb498)};
-    llog::Record ansi_rec {
+    llog::Record ansi_record {
         .m_level = llog::Level::eInfo,
         .m_message = "mint text",
         .m_custom_palette = single_mint,
     };
-    const std::string ansi_line = llog::format_record_ansi(ansi_rec);
+    const std::string ansi_line = llog::format_record_ansi(ansi_record);
     EXPECT_NE(ansi_line.find("\x1b[38;2;62;180;152mmint text\x1b[0m"), std::string::npos);
 }
 
@@ -540,24 +554,24 @@ TEST(Logger, QueuedDispatchWakeableDrainAndOverflow)
     wake_ref.reset();
     EXPECT_FALSE(static_cast<bool>(wake_ref));
 
-    std::vector<std::string> delivered;
-    auto sink = llog::make_callback_sink([&](const llog::Record & rec) {
-        delivered.emplace_back(rec.m_message);
+    std::vector<std::string> delivered_messages;
+    auto sink = llog::make_callback_sink([&](const llog::Record & record) {
+        delivered_messages.emplace_back(record.m_message);
     });
 
     llog::LogOptions options;
     options.setLoggerName("queued")
         .setLevel(llog::Level::eTrace)
         .setDispatchMode(llog::DispatchMode::eQueued)
-        .setQueueCapacity(2)
+        .setQueueCapacity(2u)
         .setOverflowPolicy(llog::OverflowPolicy::eDropOldest)
         .setWakeTarget(wakeable)
         .disableConsole()
         .addSink(sink);
 
-    auto created = llog::make_logger(options);
-    ASSERT_TRUE(created.has_value());
-    auto logger = std::move(*created);
+    auto expected_logger = llog::make_logger(options);
+    ASSERT_TRUE(expected_logger.has_value());
+    auto logger = std::move(*expected_logger);
 
     EXPECT_FALSE(logger.hasPending());
     EXPECT_EQ(logger.dispatchQueued(1u), 0u);
@@ -566,15 +580,15 @@ TEST(Logger, QueuedDispatchWakeableDrainAndOverflow)
     logger.info<llog::rainbow>("msg-2");
     logger.info<llog::presets::k_violet_cyan>("msg-3");
 
-    EXPECT_TRUE(delivered.empty());
+    EXPECT_TRUE(delivered_messages.empty());
     EXPECT_TRUE(logger.hasPending());
     EXPECT_EQ(logger.getPendingCount(), 2u);
     EXPECT_EQ(logger.getDroppedCount(), 1u);
     EXPECT_EQ(wakeable.m_wakes.load(), 3);
 
     EXPECT_EQ(logger.dispatchQueued(1u), 1u);
-    ASSERT_EQ(delivered.size(), 1u);
-    EXPECT_EQ(delivered[0], "msg-2");
+    ASSERT_EQ(delivered_messages.size(), 1u);
+    EXPECT_EQ(delivered_messages[0], "msg-2");
 
     logger.setWakeTarget(nullptr);
     logger.requestStop();
@@ -584,32 +598,32 @@ TEST(Logger, QueuedDispatchWakeableDrainAndOverflow)
     EXPECT_EQ(logger.drainQueued(), 1u);
     EXPECT_FALSE(logger.hasPending());
     EXPECT_TRUE(logger.isStopped());
-    ASSERT_EQ(delivered.size(), 2u);
-    EXPECT_EQ(delivered[1], "msg-3");
+    ASSERT_EQ(delivered_messages.size(), 2u);
+    EXPECT_EQ(delivered_messages[1], "msg-3");
 }
 
 TEST(Module, ConfigureAppliesGloballyAndRejectsInvalidOptions)
 {
-    llog::LogOptions bad;
-    bad.setDispatchMode(llog::DispatchMode::eQueued).setQueueCapacity(0).disableConsole();
-    auto bad_res = llog::configure(std::move(bad));
-    ASSERT_FALSE(bad_res.has_value());
-    EXPECT_EQ(bad_res.error(), llog::errc::invalid_queue_capacity);
+    llog::LogOptions invalid_options;
+    invalid_options.setDispatchMode(llog::DispatchMode::eQueued).setQueueCapacity(0u).disableConsole();
+    auto expected_bad_guard = llog::configure(std::move(invalid_options));
+    ASSERT_FALSE(expected_bad_guard.has_value());
+    EXPECT_EQ(expected_bad_guard.error(), llog::errc::invalid_queue_capacity);
 
     std::vector<std::string> messages;
-    auto sink = llog::make_callback_sink([&](const llog::Record & rec) {
-        messages.emplace_back(rec.m_message);
+    auto sink = llog::make_callback_sink([&](const llog::Record & record) {
+        messages.emplace_back(record.m_message);
     });
 
     {
-        llog::LogOptions good;
-        good.setLoggerName("global_app")
+        llog::LogOptions valid_options;
+        valid_options.setLoggerName("global_app")
             .setLevel(llog::Level::eWarn)
             .disableConsole()
             .addSink(sink);
-        auto guard_res = llog::configure(std::move(good));
-        ASSERT_TRUE(guard_res.has_value()) << guard_res.error().message();
-        EXPECT_TRUE(static_cast<bool>(*guard_res));
+        auto expected_guard = llog::configure(std::move(valid_options));
+        ASSERT_TRUE(expected_guard.has_value()) << expected_guard.error().message();
+        EXPECT_TRUE(static_cast<bool>(*expected_guard));
         EXPECT_TRUE(llog::is_configured());
 
         llog::info("filtered out");
@@ -627,27 +641,27 @@ TEST(Module, LogGuardMoveResetReleaseAndGenerationIsolation)
 
     // Move transfer + explicit reset
     {
-        auto first = llog::configure(llog::LogOptions {}.setLoggerName("g1").disableConsole());
-        ASSERT_TRUE(first.has_value());
-        llog::LogGuard moved = std::move(*first);
-        EXPECT_FALSE(static_cast<bool>(*first));
-        EXPECT_TRUE(static_cast<bool>(moved));
+        auto expected_first_guard = llog::configure(llog::LogOptions {}.setLoggerName("g1").disableConsole());
+        ASSERT_TRUE(expected_first_guard.has_value());
+        llog::LogGuard moved_guard = std::move(*expected_first_guard);
+        EXPECT_FALSE(static_cast<bool>(*expected_first_guard));
+        EXPECT_TRUE(static_cast<bool>(moved_guard));
         EXPECT_TRUE(llog::is_configured());
 
-        moved.reset();
-        EXPECT_FALSE(static_cast<bool>(moved));
+        moved_guard.reset();
+        EXPECT_FALSE(static_cast<bool>(moved_guard));
         EXPECT_FALSE(llog::is_configured());
     }
 
     // Reconfigure supersedes older guard: old guard destruction must NOT shut down newer logger
     {
-        auto old_res = llog::configure(llog::LogOptions {}.setLoggerName("old").disableConsole());
-        ASSERT_TRUE(old_res.has_value());
-        auto old_guard = std::move(*old_res);
+        auto expected_old_guard = llog::configure(llog::LogOptions {}.setLoggerName("old").disableConsole());
+        ASSERT_TRUE(expected_old_guard.has_value());
+        auto old_guard = std::move(*expected_old_guard);
 
-        auto new_res = llog::configure(llog::LogOptions {}.setLoggerName("new").disableConsole());
-        ASSERT_TRUE(new_res.has_value());
-        auto new_guard = std::move(*new_res);
+        auto expected_new_guard = llog::configure(llog::LogOptions {}.setLoggerName("new").disableConsole());
+        ASSERT_TRUE(expected_new_guard.has_value());
+        auto new_guard = std::move(*expected_new_guard);
 
         old_guard.reset();
         EXPECT_TRUE(llog::is_configured());
@@ -659,10 +673,10 @@ TEST(Module, LogGuardMoveResetReleaseAndGenerationIsolation)
 
     // Release disarms automatic scope-exit shutdown until explicit shutdown()
     {
-        auto released_res = llog::configure(llog::LogOptions {}.setLoggerName("released").disableConsole());
-        ASSERT_TRUE(released_res.has_value());
-        released_res->release();
-        EXPECT_FALSE(static_cast<bool>(*released_res));
+        auto expected_released_guard = llog::configure(llog::LogOptions {}.setLoggerName("released").disableConsole());
+        ASSERT_TRUE(expected_released_guard.has_value());
+        expected_released_guard->release();
+        EXPECT_FALSE(static_cast<bool>(*expected_released_guard));
     }
     EXPECT_TRUE(llog::is_configured());
     llog::shutdown();
@@ -671,9 +685,9 @@ TEST(Module, LogGuardMoveResetReleaseAndGenerationIsolation)
 
 TEST(Sink, FileSinkWritesPlainTextWithoutAnsiAndHonorsCustomFormat)
 {
-    auto empty_res = llog::make_file_sink(llog::FileSinkOptions {});
-    ASSERT_FALSE(empty_res.has_value());
-    EXPECT_EQ(empty_res.error(), llog::errc::empty_file_path);
+    auto expected_empty_sink = llog::make_file_sink(llog::FileSinkOptions {});
+    ASSERT_FALSE(expected_empty_sink.has_value());
+    EXPECT_EQ(expected_empty_sink.error(), llog::errc::empty_file_path);
 
     const auto tmp_path = std::filesystem::temp_directory_path() / "lcf_log_verify_plain.log";
     std::error_code ec;
@@ -695,11 +709,11 @@ TEST(Sink, FileSinkWritesPlainTextWithoutAnsiAndHonorsCustomFormat)
             .setTruncate(true)
             .setFlushOnWrite(true));
 
-    auto created = llog::make_logger(options);
-    ASSERT_TRUE(created.has_value()) << created.error().message();
-    auto logger = std::move(*created);
+    auto expected_logger = llog::make_logger(options);
+    ASSERT_TRUE(expected_logger.has_value()) << expected_logger.error().message();
+    auto logger = std::move(*expected_logger);
     ASSERT_EQ(logger.getFileSinkCount(), 1u);
-    auto file_sink = logger.getFileSink(0);
+    auto file_sink = logger.getFileSink(0u);
     ASSERT_TRUE(static_cast<bool>(file_sink));
     EXPECT_EQ(file_sink.getPath(), tmp_path.string());
     EXPECT_TRUE(file_sink.isFlushingOnWrite());
@@ -718,84 +732,84 @@ TEST(Sink, FileSinkWritesPlainTextWithoutAnsiAndHonorsCustomFormat)
 
 TEST(Sink, ConsoleSinkThemeFormatAndColorMode)
 {
-    auto console = llog::make_console_sink(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eNever));
-    ASSERT_TRUE(static_cast<bool>(console));
-    EXPECT_EQ(console.getColorMode(), llog::ColorMode::eNever);
-    EXPECT_FALSE(console.isColorEnabled());
+    auto console_sink = llog::make_console_sink(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eNever));
+    ASSERT_TRUE(static_cast<bool>(console_sink));
+    EXPECT_EQ(console_sink.getColorMode(), llog::ColorMode::eNever);
+    EXPECT_FALSE(console_sink.isColorEnabled());
 
-    console.setColorMode(llog::ColorMode::eAlways);
-    EXPECT_EQ(console.getColorMode(), llog::ColorMode::eAlways);
-    EXPECT_TRUE(console.isColorEnabled());
+    console_sink.setColorMode(llog::ColorMode::eAlways);
+    EXPECT_EQ(console_sink.getColorMode(), llog::ColorMode::eAlways);
+    EXPECT_TRUE(console_sink.isColorEnabled());
 
-    auto custom = llog::presets::make_neon_prism_theme();
-    custom.setRainbowQuotedStrings(true);
-    console.setTheme(custom);
-    EXPECT_TRUE(console.getTheme().isUsingDefaultTextColor());
-    EXPECT_TRUE(console.getTheme().hasRainbowQuotedStrings());
+    auto custom_theme = llog::presets::make_neon_prism_theme();
+    custom_theme.setRainbowQuotedStrings(true);
+    console_sink.setTheme(custom_theme);
+    EXPECT_TRUE(console_sink.getTheme().isUsingDefaultTextColor());
+    EXPECT_TRUE(console_sink.getTheme().hasRainbowQuotedStrings());
 
-    llog::ConsoleSinkOptions console_opts {};
-    EXPECT_FALSE(console_opts.isSectionEnabled(llog::SectionKind::eSourceLocation));
-    console_opts.setSectionEnabled(llog::SectionKind::eSourceLocation, true);
-    EXPECT_TRUE(console_opts.isSectionEnabled(llog::SectionKind::eSourceLocation));
+    llog::ConsoleSinkOptions console_options {};
+    EXPECT_FALSE(console_options.isSectionEnabled(llog::SectionKind::eSourceLocation));
+    console_options.setSectionEnabled(llog::SectionKind::eSourceLocation, true);
+    EXPECT_TRUE(console_options.isSectionEnabled(llog::SectionKind::eSourceLocation));
 
-    auto fmt = llog::FormatOptions::make_default();
-    fmt.setSectionFormat(llog::SectionKind::eSourceLocation, "@{}:{}");
-    console.setFormat(fmt);
-    const auto saved_fmt = console.getFormat();
-    const auto * loc_p = saved_fmt.findSection(llog::SectionKind::eSourceLocation);
-    ASSERT_NE(loc_p, nullptr);
-    EXPECT_EQ(loc_p->getFormat(), "@{}:{}");
+    auto format_options = llog::FormatOptions::make_default();
+    format_options.setSectionFormat(llog::SectionKind::eSourceLocation, "@{}:{}");
+    console_sink.setFormat(format_options);
+    const auto saved_format = console_sink.getFormat();
+    const llog::SectionOptions * location_section_p = saved_format.findSection(llog::SectionKind::eSourceLocation);
+    ASSERT_NE(location_section_p, nullptr);
+    EXPECT_EQ(location_section_p->getFormat(), "@{}:{}");
 }
 
 TEST(Sink, CustomNonInheritedSinkViaAnySink)
 {
     struct PlainSink
     {
-        void write(const llog::Record & rec) { m_out_p->emplace_back(rec.m_message); }
+        void write(const llog::Record & record) { m_messages_p->emplace_back(record.m_message); }
         void flush() { ++(*m_flushes_p); }
 
-        std::vector<std::string> * m_out_p;
+        std::vector<std::string> * m_messages_p;
         int * m_flushes_p;
     };
 
     struct FilteringSink
     {
         bool shouldLog(llog::Level level) const noexcept { return level >= llog::Level::eError; }
-        void write(const llog::Record & rec) { m_out_p->emplace_back(rec.m_message); }
+        void write(const llog::Record & record) { m_messages_p->emplace_back(record.m_message); }
         void flush() {}
 
-        std::vector<std::string> * m_out_p;
+        std::vector<std::string> * m_messages_p;
     };
 
     static_assert(llog::sink_c<PlainSink>);
     static_assert(llog::sink_c<FilteringSink>);
 
-    std::vector<std::string> plain_msgs;
-    std::vector<std::string> filtered_msgs;
+    std::vector<std::string> plain_messages;
+    std::vector<std::string> filtered_messages;
     int flushes = 0;
 
     llog::LogOptions options;
     options.setLoggerName("custom_sink")
         .setLevel(llog::Level::eTrace)
         .disableConsole()
-        .addSink(PlainSink {&plain_msgs, &flushes})
-        .addSink(std::make_shared<FilteringSink>(FilteringSink {&filtered_msgs}));
+        .addSink(PlainSink {&plain_messages, &flushes})
+        .addSink(std::make_shared<FilteringSink>(FilteringSink {&filtered_messages}));
 
-    auto created = llog::make_logger(options);
-    ASSERT_TRUE(created.has_value());
-    auto logger = std::move(*created);
+    auto expected_logger = llog::make_logger(options);
+    ASSERT_TRUE(expected_logger.has_value());
+    auto logger = std::move(*expected_logger);
 
     logger.info("info-msg");
     logger.error("error-msg");
     logger.flush();
 
-    ASSERT_EQ(plain_msgs.size(), 2u);
-    EXPECT_EQ(plain_msgs[0], "info-msg");
-    EXPECT_EQ(plain_msgs[1], "error-msg");
+    ASSERT_EQ(plain_messages.size(), 2u);
+    EXPECT_EQ(plain_messages[0], "info-msg");
+    EXPECT_EQ(plain_messages[1], "error-msg");
     EXPECT_GE(flushes, 1);
 
-    ASSERT_EQ(filtered_msgs.size(), 1u);
-    EXPECT_EQ(filtered_msgs[0], "error-msg");
+    ASSERT_EQ(filtered_messages.size(), 1u);
+    EXPECT_EQ(filtered_messages[0], "error-msg");
 }
 
 TEST(Sink, FileSinkAutoFlushLevelAndLoggerCascade)
@@ -887,14 +901,14 @@ TEST(Sink, ConsoleSinkFlushDoesNotBlockOnWin32Pipe)
     ASSERT_TRUE(SetStdHandle(STD_OUTPUT_HANDLE, write_h));
 
     auto console_sink = llog::make_console_sink(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eNever));
-    const llog::Record rec {
+    const llog::Record record {
         .m_timestamp = llog::Record::clock_t::now(),
         .m_level = llog::Level::eInfo,
         .m_logger_name = "pipe_test",
         .m_message = "non-blocking-pipe-flush",
         .m_location = std::source_location::current(),
     };
-    console_sink.write(rec);
+    console_sink.write(record);
     // Must not call FlushFileBuffers on FILE_TYPE_PIPE (which would deadlock with no reader).
     console_sink.flush();
 
@@ -902,10 +916,10 @@ TEST(Sink, ConsoleSinkFlushDoesNotBlockOnWin32Pipe)
     CloseHandle(write_h);
 
     std::string captured;
-    std::array<char, 512> buf {};
+    std::array<char, 512> read_buffer {};
     DWORD bytes_read = 0;
-    while (ReadFile(read_h, buf.data(), static_cast<DWORD>(buf.size()), &bytes_read, nullptr) and bytes_read > 0u) {
-        captured.append(buf.data(), bytes_read);
+    while (ReadFile(read_h, read_buffer.data(), static_cast<DWORD>(read_buffer.size()), &bytes_read, nullptr) and bytes_read > 0u) {
+        captured.append(read_buffer.data(), bytes_read);
     }
     CloseHandle(read_h);
     EXPECT_NE(captured.find("non-blocking-pipe-flush"), std::string::npos);
@@ -940,32 +954,32 @@ TEST(Memory, SharedHandleIntrusiveLifecycleAndSizeof)
 
     int destroyed = 0;
     {
-        auto h1 = llog::SharedHandle<TrackedObject>::adopt(new TrackedObject {.m_destroyed_p = &destroyed, .m_value = 77});
-        ASSERT_TRUE(static_cast<bool>(h1));
-        EXPECT_NE(h1, nullptr);
-        EXPECT_EQ(h1->m_value, 77);
-        EXPECT_EQ((*h1).m_value, 77);
-        EXPECT_EQ(h1->m_ref_count.load(), 1u);
+        auto first_sh = llog::SharedHandle<TrackedObject>::adopt(new TrackedObject {.m_destroyed_p = &destroyed, .m_value = 77});
+        ASSERT_TRUE(static_cast<bool>(first_sh));
+        EXPECT_NE(first_sh, nullptr);
+        EXPECT_EQ(first_sh->m_value, 77);
+        EXPECT_EQ((*first_sh).m_value, 77);
+        EXPECT_EQ(first_sh->m_ref_count.load(), 1u);
 
-        const auto h2 = h1;
-        EXPECT_EQ(h1, h2);
-        EXPECT_EQ(h1->m_ref_count.load(), 2u);
+        const auto copied_sh = first_sh;
+        EXPECT_EQ(first_sh, copied_sh);
+        EXPECT_EQ(first_sh->m_ref_count.load(), 2u);
 
-        auto h3 = llog::SharedHandle<TrackedObject>::retain(h1.get());
-        EXPECT_EQ(h1->m_ref_count.load(), 3u);
+        auto retained_sh = llog::SharedHandle<TrackedObject>::retain(first_sh.get());
+        EXPECT_EQ(first_sh->m_ref_count.load(), 3u);
 
         // Same-target copy assignment must be a safe no-op.
-        h3 = h2;
-        EXPECT_EQ(h1->m_ref_count.load(), 3u);
+        retained_sh = copied_sh;
+        EXPECT_EQ(first_sh->m_ref_count.load(), 3u);
 
-        auto h4 = std::move(h3);
-        EXPECT_EQ(h3, nullptr);
-        EXPECT_EQ(h4, h1);
-        EXPECT_EQ(h1->m_ref_count.load(), 3u);
+        auto moved_sh = std::move(retained_sh);
+        EXPECT_EQ(retained_sh, nullptr);
+        EXPECT_EQ(moved_sh, first_sh);
+        EXPECT_EQ(first_sh->m_ref_count.load(), 3u);
 
-        h4.reset();
-        EXPECT_FALSE(static_cast<bool>(h4));
-        EXPECT_EQ(h1->m_ref_count.load(), 2u);
+        moved_sh.reset();
+        EXPECT_FALSE(static_cast<bool>(moved_sh));
+        EXPECT_EQ(first_sh->m_ref_count.load(), 2u);
         EXPECT_EQ(destroyed, 0);
     }
     EXPECT_EQ(destroyed, 1);
@@ -987,7 +1001,7 @@ TEST(Memory, UniqueHandlePointerAndCustomSentinelLifecycle)
 
     struct PtrTraits : llog::DefaultUniqueHandleTraits<int *>
     {
-        static void close(int * ptr) noexcept { delete ptr; }
+        static void close(int * int_p) noexcept { delete int_p; }
     };
 
     using UniqueFd = llog::UniqueHandle<int, FdTraits>;
@@ -1015,51 +1029,51 @@ TEST(Memory, UniqueHandlePointerAndCustomSentinelLifecycle)
         EXPECT_EQ(s_close_count, 0);
         EXPECT_EQ(moved_fd.get(), 42);
 
-        const int released = moved_fd.release();
-        EXPECT_EQ(released, 42);
+        const int released_fd = moved_fd.release();
+        EXPECT_EQ(released_fd, 42);
         EXPECT_FALSE(static_cast<bool>(moved_fd));
-        moved_fd.reset(released);
+        moved_fd.reset(released_fd);
     }
     EXPECT_EQ(s_close_count, 1);
     EXPECT_EQ(s_closed_fd, 42);
 
-    UniqueIntPtr ptr {new int {123}};
-    ASSERT_TRUE(static_cast<bool>(ptr));
-    EXPECT_NE(ptr, nullptr);
-    EXPECT_EQ(*ptr, 123);
-    ptr = nullptr;
-    EXPECT_EQ(ptr, nullptr);
+    UniqueIntPtr int_handle {new int {123}};
+    ASSERT_TRUE(static_cast<bool>(int_handle));
+    EXPECT_NE(int_handle, nullptr);
+    EXPECT_EQ(*int_handle, 123);
+    int_handle = nullptr;
+    EXPECT_EQ(int_handle, nullptr);
 }
 
 TEST(Memory, BuiltinSinksShareIntrusiveRefcountWithAnySinkZeroAlloc)
 {
-    CountingMemoryResource counting_res {*std::pmr::get_default_resource()};
+    CountingMemoryResource counting_resource {*std::pmr::get_default_resource()};
     int received = 0;
     llog::AnySink any_callback {};
     {
-        auto cb_sink = llog::make_callback_sink([&](const llog::Record &) { ++received; }, counting_res);
-        ASSERT_TRUE(static_cast<bool>(cb_sink));
-        EXPECT_GT(counting_res.getAllocCount(), 0u);
+        auto callback_sink = llog::make_callback_sink([&](const llog::Record &) { ++received; }, counting_resource);
+        ASSERT_TRUE(static_cast<bool>(callback_sink));
+        EXPECT_GT(counting_resource.getAllocCount(), 0u);
 
-        counting_res.resetCounters();
-        any_callback = cb_sink.toAnySink();
-        const llog::AnySink any_implicit {cb_sink};
+        counting_resource.resetCounters();
+        any_callback = callback_sink.toAnySink();
+        const llog::AnySink any_implicit {callback_sink};
         EXPECT_EQ(any_callback, any_implicit);
-        EXPECT_EQ(counting_res.getAllocCount(), 0u);
-        EXPECT_EQ(counting_res.getAllocBytes(), 0u);
+        EXPECT_EQ(counting_resource.getAllocCount(), 0u);
+        EXPECT_EQ(counting_resource.getAllocBytes(), 0u);
     }
     // Typed CallbackSink was destroyed, yet AnySink keeps the exact same intrusive Impl alive.
     ASSERT_TRUE(static_cast<bool>(any_callback));
     any_callback.write(llog::Record {.m_level = llog::Level::eInfo, .m_message = "alive"});
     EXPECT_EQ(received, 1);
 
-    counting_res.resetCounters();
-    auto console = llog::make_console_sink(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eNever), counting_res);
-    counting_res.resetCounters();
-    const llog::AnySink any_console_a = console.toAnySink();
-    const llog::AnySink any_console_b {console};
+    counting_resource.resetCounters();
+    auto console_sink = llog::make_console_sink(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eNever), counting_resource);
+    counting_resource.resetCounters();
+    const llog::AnySink any_console_a = console_sink.toAnySink();
+    const llog::AnySink any_console_b {console_sink};
     EXPECT_EQ(any_console_a, any_console_b);
-    EXPECT_EQ(counting_res.getAllocCount(), 0u);
+    EXPECT_EQ(counting_resource.getAllocCount(), 0u);
 }
 
 TEST(Memory, ExactAlignedStorageRequirementsZeroSlack)
@@ -1080,37 +1094,43 @@ TEST(Memory, ExactAlignedStorageRequirementsZeroSlack)
     options.setLoggerName("exact_pmr_budget_long_logger_name")
         .setLevel(llog::Level::eTrace)
         .setDispatchMode(llog::DispatchMode::eQueued)
-        .setQueueCapacity(16)
-        .setBatchCapacity(4)
-        .setMaxMessageBytes(128)
-        .setMaxLineBytes(512)
+        .setQueueCapacity(16u)
+        .setBatchCapacity(4u)
+        .setMaxMessageBytes(128u)
+        .setMaxLineBytes(512u)
         .setTheme(llog::presets::make_neon_prism_theme())
         .setFormat(std::move(custom_format))
         .setConsoleOptions(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eNever))
         .addFile(llog::FileSinkOptions {tmp_path.string()}.setTruncate(true));
 
-    const llog::StorageRequirements req = llog::get_storage_requirements(options);
-    ASSERT_GT(req.getSizeInBytes(), 0u);
-    ASSERT_GE(req.getAlignment(), alignof(void *));
+    const llog::StorageRequirements requirements = llog::storage_requirements_of<llog::Logger>(options);
+    ASSERT_GT(requirements.getSizeBytes(), 0u);
+    ASSERT_GE(requirements.getAlignment(), alignof(void *));
 
-    // Allocate an aligned buffer of EXACTLY req.getSizeInBytes() with zero slack and null upstream.
+    const llog::StorageRequirements console_requirements = llog::storage_requirements_of<llog::ConsoleSink>(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eNever));
+    EXPECT_GT(console_requirements.getSizeBytes(), 0u);
+    const llog::StorageRequirements file_requirements = llog::storage_requirements_of<llog::FileSink>(llog::FileSinkOptions {tmp_path.string()});
+    EXPECT_GT(file_requirements.getSizeBytes(), 0u);
+    EXPECT_TRUE(llog::storage_requirements_of<llog::FileSink>(llog::FileSinkOptions {}).isEmpty());
+
+    // Allocate an aligned buffer of EXACTLY requirements.getSizeBytes() with zero slack and null upstream.
     struct AlignedDeleter
     {
         std::size_t m_alignment;
-        void operator()(std::byte * ptr) const noexcept { ::operator delete(ptr, std::align_val_t {m_alignment}); }
+        void operator()(std::byte * buffer_p) const noexcept { ::operator delete(buffer_p, std::align_val_t {m_alignment}); }
     };
-    std::unique_ptr<std::byte, AlignedDeleter> exact_buf {
-        static_cast<std::byte *>(::operator new(req.getSizeInBytes(), std::align_val_t {req.getAlignment()})),
-        AlignedDeleter {req.getAlignment()},
+    std::unique_ptr<std::byte, AlignedDeleter> exact_buffer_up {
+        static_cast<std::byte *>(::operator new(requirements.getSizeBytes(), std::align_val_t {requirements.getAlignment()})),
+        AlignedDeleter {requirements.getAlignment()},
     };
     std::pmr::monotonic_buffer_resource pool {
-        exact_buf.get(), req.getSizeInBytes(), std::pmr::null_memory_resource()};
+        exact_buffer_up.get(), requirements.getSizeBytes(), std::pmr::null_memory_resource()};
     options.setMemoryResource(pool);
 
     {
-        auto created = llog::make_logger(options);
-        ASSERT_TRUE(created.has_value()) << created.error().message();
-        auto logger = std::move(*created);
+        auto expected_logger = llog::make_logger(options);
+        ASSERT_TRUE(expected_logger.has_value()) << expected_logger.error().message();
+        auto logger = std::move(*expected_logger);
         logger.info("exact budget message #{}", 1);
         logger.requestStop();
         EXPECT_EQ(logger.drainQueued(), 1u);

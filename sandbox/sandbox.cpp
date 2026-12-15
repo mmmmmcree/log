@@ -8,9 +8,9 @@ int main()
     options
         .setLoggerName("sandbox")
         .setLevel(llog::Level::eTrace);
-    auto log_guard = llog::configure(options);
-    if (not log_guard) {
-        llog::error("Failed to configure log: {}", log_guard.error().message());
+    auto expected_guard = llog::configure(options);
+    if (not expected_guard) {
+        llog::error("Failed to configure log: {}", expected_guard.error().message());
         return 1;
     }
 

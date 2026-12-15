@@ -57,16 +57,16 @@ public:
         m_palette = Palette {color};
         return *this;
     }
-    Self & setPalette(std::span<const Rgb> stops)
+    Self & setPalette(std::span<const Rgb> palette_stops)
     {
         m_color_mode = SectionColorMode::eGradient;
-        m_palette.assign(stops.begin(), stops.end());
+        m_palette.assign_range(palette_stops);
         return *this;
     }
-    Self & setPalette(Palette stops)
+    Self & setPalette(Palette palette)
     {
         m_color_mode = SectionColorMode::eGradient;
-        m_palette = std::move(stops);
+        m_palette = std::move(palette);
         return *this;
     }
     Self & resetColor() noexcept
@@ -85,7 +85,10 @@ public:
     std::string_view getFormat() const noexcept { return m_format; }
     SectionColorMode getColorMode() const noexcept { return m_color_mode; }
     std::optional<Rgb> getColor() const noexcept
-    { return m_palette.empty() ? std::nullopt : std::optional<Rgb> {m_palette.front()}; }
+    {
+        if (m_palette.empty()) { return std::nullopt; }
+        return m_palette.front();
+    }
     std::span<const Rgb> getPalette() const noexcept { return m_palette; }
     std::optional<bool> getBoldOverride() const noexcept { return m_bold; }
     bool isBoldFor(Level level) const noexcept
@@ -105,8 +108,8 @@ public:
             "({}:{})",
             {},
         };
-        const auto idx = section_index(kind);
-        return idx < k_formats.size() ? k_formats[idx] : std::string_view {};
+        if (const std::size_t index = section_index(kind); index < k_formats.size()) { return k_formats[index]; }
+        return {};
     }
     static SectionOptions timestamp(std::string_view format = default_format_for(SectionKind::eTimestamp))
     { return SectionOptions {SectionKind::eTimestamp, format}; }
@@ -151,7 +154,7 @@ public:
     }
     Self & setSections(std::initializer_list<SectionOptions> sections)
     {
-        m_sections.assign(sections.begin(), sections.end());
+        m_sections.assign_range(sections);
         this->normalizeRequiredMessage();
         return *this;
     }
@@ -165,26 +168,26 @@ public:
         m_sections.clear();
         return *this;
     }
-    Self & setSectionOrder(std::span<const SectionKind> order)
+    Self & setSectionOrder(std::span<const SectionKind> section_order)
     {
-        std::vector<SectionOptions> next;
-        next.reserve(order.size() + 1);
-        for (const SectionKind kind : order) {
-            if (const auto * existing_p = this->findSection(kind)) {
-                SectionOptions copy = *existing_p;
-                copy.setEnabled(true);
-                next.push_back(std::move(copy));
+        std::vector<SectionOptions> ordered_sections;
+        ordered_sections.reserve(section_order.size() + 1u);
+        for (const SectionKind kind : section_order) {
+            if (const SectionOptions * existing_section_p = this->findSection(kind)) {
+                SectionOptions section_options = *existing_section_p;
+                section_options.setEnabled(true);
+                ordered_sections.push_back(std::move(section_options));
             } else {
-                next.push_back(SectionOptions {kind});
+                ordered_sections.push_back(SectionOptions {kind});
             }
         }
-        m_sections = std::move(next);
+        m_sections = std::move(ordered_sections);
         this->normalizeRequiredMessage();
         return *this;
     }
-    Self & setSectionOrder(std::initializer_list<SectionKind> order)
+    Self & setSectionOrder(std::initializer_list<SectionKind> section_order)
     {
-        return this->setSectionOrder(std::span<const SectionKind> {order.begin(), order.size()});
+        return this->setSectionOrder(std::span<const SectionKind> {section_order.begin(), section_order.size()});
     }
     Self & setSectionEnabled(SectionKind kind, bool enabled)
     {
@@ -214,14 +217,14 @@ public:
         this->ensureSection(kind).setColor(color);
         return *this;
     }
-    Self & setSectionPalette(SectionKind kind, std::span<const Rgb> stops)
+    Self & setSectionPalette(SectionKind kind, std::span<const Rgb> palette_stops)
     {
-        this->ensureSection(kind).setPalette(stops);
+        this->ensureSection(kind).setPalette(palette_stops);
         return *this;
     }
-    Self & setSectionPalette(SectionKind kind, Palette stops)
+    Self & setSectionPalette(SectionKind kind, Palette palette)
     {
-        this->ensureSection(kind).setPalette(std::move(stops));
+        this->ensureSection(kind).setPalette(std::move(palette));
         return *this;
     }
     Self & setSectionBold(SectionKind kind, bool bold)
@@ -236,37 +239,39 @@ public:
     }
     SectionOptions * findSection(SectionKind kind) noexcept
     {
-        const auto it = std::ranges::find(m_sections, kind, &SectionOptions::getKind);
-        return it != m_sections.end() ? std::to_address(it) : nullptr;
+        const auto section_it = std::ranges::find(m_sections, kind, &SectionOptions::getKind);
+        if (section_it != m_sections.end()) { return std::to_address(section_it); }
+        return nullptr;
     }
 public:
     std::string_view getSeparator() const noexcept { return m_separator; }
     std::span<const SectionOptions> getSections() const noexcept { return m_sections; }
     const SectionOptions * findSection(SectionKind kind) const noexcept
     {
-        const auto it = std::ranges::find(m_sections, kind, &SectionOptions::getKind);
-        return it != m_sections.end() ? std::to_address(it) : nullptr;
+        const auto section_it = std::ranges::find(m_sections, kind, &SectionOptions::getKind);
+        if (section_it != m_sections.end()) { return std::to_address(section_it); }
+        return nullptr;
     }
     bool isSectionEnabled(SectionKind kind) const noexcept
     {
         if (kind == SectionKind::eMessage) { return true; }
-        const auto * section_p = this->findSection(kind);
+        const SectionOptions * section_p = this->findSection(kind);
         return section_p != nullptr and section_p->isEnabled();
     }
 public:
     static FormatOptions make_default() { return FormatOptions {}; }
     static FormatOptions make_default_file()
     {
-        FormatOptions opts;
-        opts.setSectionEnabled(SectionKind::eSourceLocation, true);
-        return opts;
+        FormatOptions format_options;
+        format_options.setSectionEnabled(SectionKind::eSourceLocation, true);
+        return format_options;
     }
     static FormatOptions from_sections(std::initializer_list<SectionOptions> sections, std::string_view separator = config::k_default_separator)
     {
-        FormatOptions opts;
-        opts.setSeparator(separator);
-        opts.setSections(sections);
-        return opts;
+        FormatOptions format_options;
+        format_options.setSeparator(separator);
+        format_options.setSections(sections);
+        return format_options;
     }
 private:
     static std::vector<SectionOptions> default_sections()
@@ -315,11 +320,11 @@ public:
     Self & setTarget(ConsoleTarget target) noexcept { m_target = target; return *this; }
     Self & setColorMode(ColorMode mode) noexcept { m_color_mode = mode; return *this; }
     Self & setTheme(Theme theme) { m_theme = std::move(theme); return *this; }
-    Self & setFormat(FormatOptions format) { m_format = std::move(format); return *this; }
+    Self & setFormat(FormatOptions format_options) { m_format_options = std::move(format_options); return *this; }
     FormatOptions & format()
     {
-        if (not m_format.has_value()) { m_format = FormatOptions::make_default(); }
-        return *m_format;
+        if (not m_format_options.has_value()) { m_format_options = FormatOptions::make_default(); }
+        return *m_format_options;
     }
     Self & setLevel(Level level) noexcept { m_level = level; return *this; }
     Self & setSectionEnabled(SectionKind kind, bool enabled)
@@ -333,11 +338,11 @@ public:
     Level getLevel() const noexcept { return m_level; }
     bool hasCustomTheme() const noexcept { return m_theme.has_value(); }
     const std::optional<Theme> & getTheme() const noexcept { return m_theme; }
-    bool hasCustomFormat() const noexcept { return m_format.has_value(); }
-    const std::optional<FormatOptions> & getFormat() const noexcept { return m_format; }
+    bool hasCustomFormat() const noexcept { return m_format_options.has_value(); }
+    const std::optional<FormatOptions> & getFormat() const noexcept { return m_format_options; }
     bool isSectionEnabled(SectionKind kind) const noexcept
     {
-        if (m_format.has_value()) { return m_format->isSectionEnabled(kind); }
+        if (m_format_options.has_value()) { return m_format_options->isSectionEnabled(kind); }
         return kind == SectionKind::eTimestamp or kind == SectionKind::eLoggerName
             or kind == SectionKind::eLevel or kind == SectionKind::eMessage;
     }
@@ -346,7 +351,7 @@ private:
     ColorMode m_color_mode = ColorMode::eAuto;
     Level m_level = config::k_default_sink_level;
     std::optional<Theme> m_theme {};
-    std::optional<FormatOptions> m_format {};
+    std::optional<FormatOptions> m_format_options {};
 };
 
 class FileSinkOptions
@@ -367,14 +372,15 @@ public:
     Self & setFlushLevel(Level level) noexcept { m_flush_level = level; return *this; }
     Self & setFlushOnWrite(bool flush_on_write) noexcept
     {
-        m_flush_level = flush_on_write ? Level::eTrace : Level::eOff;
+        if (flush_on_write) { m_flush_level = Level::eTrace; }
+        else { m_flush_level = Level::eOff; }
         return *this;
     }
-    Self & setFormat(FormatOptions format) { m_format = std::move(format); return *this; }
+    Self & setFormat(FormatOptions format_options) { m_format_options = std::move(format_options); return *this; }
     FormatOptions & format()
     {
-        if (not m_format.has_value()) { m_format = FormatOptions::make_default_file(); }
-        return *m_format;
+        if (not m_format_options.has_value()) { m_format_options = FormatOptions::make_default_file(); }
+        return *m_format_options;
     }
     Self & setSectionEnabled(SectionKind kind, bool enabled)
     {
@@ -388,11 +394,11 @@ public:
     Level getFlushLevel() const noexcept { return m_flush_level.value_or(config::k_default_file_flush_level); }
     bool hasCustomFlushLevel() const noexcept { return m_flush_level.has_value(); }
     bool isFlushingOnWrite() const noexcept { return this->getFlushLevel() == Level::eTrace; }
-    bool hasCustomFormat() const noexcept { return m_format.has_value(); }
-    const std::optional<FormatOptions> & getFormat() const noexcept { return m_format; }
+    bool hasCustomFormat() const noexcept { return m_format_options.has_value(); }
+    const std::optional<FormatOptions> & getFormat() const noexcept { return m_format_options; }
     bool isSectionEnabled(SectionKind kind) const noexcept
     {
-        if (m_format.has_value()) { return m_format->isSectionEnabled(kind); }
+        if (m_format_options.has_value()) { return m_format_options->isSectionEnabled(kind); }
         return kind == SectionKind::eTimestamp or kind == SectionKind::eLoggerName
             or kind == SectionKind::eLevel or kind == SectionKind::eMessage
             or kind == SectionKind::eSourceLocation;
@@ -402,7 +408,7 @@ private:
     Level m_level = config::k_default_sink_level;
     bool m_truncate = false;
     std::optional<Level> m_flush_level {};
-    std::optional<FormatOptions> m_format {};
+    std::optional<FormatOptions> m_format_options {};
 };
 
 class LogOptions
@@ -436,15 +442,15 @@ public:
     Self & setMemoryResource(std::pmr::memory_resource & resource) noexcept
     { m_memory_resource_p = std::addressof(resource); return *this; }
     Self & setTheme(Theme theme) { m_theme = std::move(theme); return *this; }
-    Self & setFormat(FormatOptions format) { m_format = std::move(format); return *this; }
+    Self & setFormat(FormatOptions format_options) { m_format_options = std::move(format_options); return *this; }
     FormatOptions & format()
     {
-        if (not m_format.has_value()) { m_format = FormatOptions::make_default(); }
-        return *m_format;
+        if (not m_format_options.has_value()) { m_format_options = FormatOptions::make_default(); }
+        return *m_format_options;
     }
-    Self & setConsoleOptions(ConsoleSinkOptions options) { m_console_options = std::move(options); return *this; }
+    Self & setConsoleOptions(ConsoleSinkOptions console_options) { m_console_options = std::move(console_options); return *this; }
     Self & disableConsole() noexcept { m_console_options.reset(); return *this; }
-    Self & addFile(FileSinkOptions options) { m_file_options.push_back(std::move(options)); return *this; }
+    Self & addFile(FileSinkOptions file_options) { m_file_options.push_back(std::move(file_options)); return *this; }
     Self & addSink(AnySink sink)
     {
         if (sink) { m_extra_sinks.push_back(std::move(sink)); }
@@ -464,11 +470,14 @@ public:
     OverflowPolicy getOverflowPolicy() const noexcept { return m_overflow_policy; }
     AnyWakeableRef getWakeTarget() const noexcept { return m_wake_target; }
     std::pmr::memory_resource & getMemoryResource() const noexcept
-    { return m_memory_resource_p ? *m_memory_resource_p : *std::pmr::get_default_resource(); }
+    {
+        if (m_memory_resource_p) { return *m_memory_resource_p; }
+        return *std::pmr::get_default_resource();
+    }
     bool hasTheme() const noexcept { return m_theme.has_value(); }
     const std::optional<Theme> & getTheme() const noexcept { return m_theme; }
-    bool hasFormat() const noexcept { return m_format.has_value(); }
-    const std::optional<FormatOptions> & getFormat() const noexcept { return m_format; }
+    bool hasFormat() const noexcept { return m_format_options.has_value(); }
+    const std::optional<FormatOptions> & getFormat() const noexcept { return m_format_options; }
     bool hasConsole() const noexcept { return m_console_options.has_value(); }
     const std::optional<ConsoleSinkOptions> & getConsoleOptions() const noexcept { return m_console_options; }
     std::span<const FileSinkOptions> getFileOptions() const noexcept { return m_file_options; }
@@ -487,7 +496,7 @@ private:
     AnyWakeableRef m_wake_target {};
     std::pmr::memory_resource * m_memory_resource_p = nullptr;
     std::optional<Theme> m_theme {};
-    std::optional<FormatOptions> m_format {};
+    std::optional<FormatOptions> m_format_options {};
     std::optional<ConsoleSinkOptions> m_console_options {ConsoleSinkOptions {}};
     std::vector<FileSinkOptions> m_file_options {};
     std::vector<AnySink> m_extra_sinks {};
