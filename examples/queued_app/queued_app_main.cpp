@@ -98,7 +98,7 @@ int main()
             .setTarget(llog::ConsoleTarget::eStdout)
             .setColorMode(llog::ColorMode::eAuto));
 
-    const llog::StorageRequirements requirements = llog::storage_requirements_of<llog::Logger>(queued_options);
+    const llog::StorageRequirements requirements = llog::utils::storage_requirements_of<llog::Logger>(queued_options);
     std::vector<std::byte> fixed_storage(requirements.getSizeBytes() + requirements.getAlignment());
     std::pmr::monotonic_buffer_resource fixed_pool {
         fixed_storage.data(), fixed_storage.size(), std::pmr::null_memory_resource()};
@@ -130,8 +130,7 @@ int main()
     llog::request_stop();
     io_thread.join();
 
-    const bool ok = llog::version() == 1
-        and not llog::has_pending()
+    const bool ok = not llog::has_pending()
         and llog::is_stopped()
         and llog::get_dropped_count() == 0u;
     if (ok) { return 0; }

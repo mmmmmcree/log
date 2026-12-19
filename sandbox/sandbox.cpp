@@ -14,7 +14,7 @@ int main()
         return 1;
     }
 
-    llog::info<llog::rainbow>("lcf::log sandbox scratchpad (version={})", llog::version());
+    llog::info<llog::rainbow>("lcf::log sandbox scratchpad");
     llog::debug("ready for quick experiments");
     return 0;
 }
