@@ -1,14 +1,14 @@
 #pragma once
 
 #include <log/AnySink.h>
-#include <log/AnyWakeableRef.h>
 #include <log/config/macros.h>
 #include <log/declarations/enums.h>
 #include <log/declarations/structs.h>
 #include <log/export.h>
 #include <log/options.h>
 #include <log/sinks.h>
-#include <log/utils/SharedHandle.h>
+#include <log/utils/AnyWakeableRef.h>
+#include <log/utils/handle.h>
 
 #include <array>
 #include <cstddef>
@@ -21,30 +21,39 @@
 #include <system_error>
 #include <type_traits>
 #include <utility>
-#include <vector>
+
+LCF_LOG_EXPORT
+namespace lcf::log::details {
+
+struct LoggerImpl;
+
+} // namespace lcf::log::details
+
+LCF_LOG_EXPORT
+namespace lcf::log::utils {
+
+template <>
+struct shared_handle_traits<log::details::LoggerImpl *>
+{
+    LCF_LOG_API static void retain(log::details::LoggerImpl * impl_p) noexcept;
+    LCF_LOG_API static void release(log::details::LoggerImpl * impl_p) noexcept;
+};
+
+} // namespace lcf::log::utils
 
 LCF_LOG_EXPORT
 namespace lcf::log {
 
-namespace details {
-struct LoggerImpl;
-struct LoggerAccess;
-} // namespace details
+class Logger;
 
-template <>
-struct SharedHandleTraits<details::LoggerImpl>
-{
-    LCF_LOG_API static void addRef(details::LoggerImpl * impl_p) noexcept;
-    LCF_LOG_API static void release(details::LoggerImpl * impl_p) noexcept;
-};
+[[nodiscard]] LCF_LOG_API std::expected<Logger, std::error_code> make_logger(const LogOptions & options = {}) noexcept;
 
 class Logger
 {
-    friend struct details::LoggerAccess;
+    friend LCF_LOG_API std::expected<Logger, std::error_code> make_logger(const LogOptions & options) noexcept;
 public:
     ~Logger() noexcept = default;
     Logger() noexcept = default;
-    LCF_LOG_API explicit Logger(std::string_view name, std::vector<AnySink> sinks = {});
     Logger(const Logger &) noexcept = default;
     Logger(Logger &&) noexcept = default;
     Logger & operator=(const Logger &) noexcept = default;
@@ -66,7 +75,7 @@ public:
     LCF_LOG_API void clearSinks();
     LCF_LOG_API void flush() noexcept;
     // Logger never owns or spawns threads; callers dispatch queued records externally.
-    LCF_LOG_API void setWakeTarget(AnyWakeableRef wake_target) noexcept;
+    LCF_LOG_API void setWakeTarget(utils::AnyWakeableRef wake_target) noexcept;
     LCF_LOG_API std::size_t dispatchQueued(std::size_t max_count) noexcept;
     LCF_LOG_API std::size_t drainQueued() noexcept;
     LCF_LOG_API void requestStop() noexcept;
@@ -75,6 +84,7 @@ public:
     LCF_LOG_API bool hasPending() const noexcept;
     LCF_LOG_API std::size_t getPendingCount() const noexcept;
     LCF_LOG_API std::uint64_t getDroppedCount() const noexcept;
+    // In DispatchMode::eQueued, custom_palette must remain valid until queued dispatch completes.
     LCF_LOG_API void logVFormat(Level level, std::source_location location, std::string_view format_str, std::format_args args, TextStyle style = TextStyle::eDefault, std::span<const Rgb> custom_palette = {});
     LCF_LOG_API void logRaw(Level level, std::source_location location, std::string_view message, TextStyle style = TextStyle::eDefault, std::span<const Rgb> custom_palette = {});
 public:
@@ -120,13 +130,11 @@ public:
         if constexpr (is_compiled_level(Level::eCritical)) { this->log<Style, Args...>(Level::eCritical, format_location, std::forward<Args>(args)...); }
     }
 private:
-    explicit Logger(SharedHandle<details::LoggerImpl> impl_sh) noexcept : m_impl_sh(std::move(impl_sh)) {}
+    explicit Logger(utils::SharedHandle<details::LoggerImpl *> impl_sh) noexcept : m_impl_sh(std::move(impl_sh)) {}
 private:
-    SharedHandle<details::LoggerImpl> m_impl_sh {};
+    utils::SharedHandle<details::LoggerImpl *> m_impl_sh {};
 };
 
 static_assert(sizeof(Logger) == sizeof(void *));
-
-[[nodiscard]] LCF_LOG_API std::expected<Logger, std::error_code> make_logger(const LogOptions & options = {}) noexcept;
 
 } // namespace lcf::log

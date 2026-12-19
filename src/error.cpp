@@ -34,7 +34,7 @@ public:
 
 } // namespace
 
-const std::error_category & log_category() noexcept
+const std::error_category & error_category() noexcept
 {
     static const LogErrorCategory k_category {};
     return k_category;

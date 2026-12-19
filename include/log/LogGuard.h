@@ -4,18 +4,20 @@
 #include <log/export.h>
 
 #include <cstdint>
+#include <expected>
+#include <system_error>
 #include <utility>
 
 LCF_LOG_EXPORT
 namespace lcf::log {
 
-namespace details { struct LogGuardAccess; }
+class LogOptions;
 
 // Move-only RAII scope guard returned by configure().
-// Shuts down the global logger on scope exit unless released or superseded by a newer configure().
+// Shuts down the global logger on scope exit unless disarmed or superseded by a newer configure().
 class LogGuard
 {
-    friend struct details::LogGuardAccess;
+    friend LCF_LOG_API std::expected<LogGuard, std::error_code> configure(const LogOptions & options) noexcept;
 public:
     ~LogGuard() noexcept { if (m_generation != 0u) { this->reset(); } }
     constexpr LogGuard() noexcept = default;
@@ -34,7 +36,7 @@ public:
     constexpr bool operator==(const LogGuard &) const noexcept = default;
 public:
     LCF_LOG_API void reset() noexcept;
-    constexpr void release() noexcept { m_generation = 0u; }
+    constexpr void disarm() noexcept { m_generation = 0u; }
     constexpr void swap(LogGuard & other) noexcept { std::swap(m_generation, other.m_generation); }
     friend constexpr void swap(LogGuard & lhs, LogGuard & rhs) noexcept { lhs.swap(rhs); }
 private:

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <log/AnySink.h>
-#include <log/AnyWakeableRef.h>
 #include <log/LogGuard.h>
 #include <log/Logger.h>
 #include <log/Theme.h>
@@ -15,10 +14,10 @@
 #include <log/options.h>
 #include <log/presets.h>
 #include <log/sinks.h>
-#include <log/utils/SharedHandle.h>
-#include <log/utils/UniqueHandle.h>
+#include <log/utils/AnyWakeableRef.h>
 #include <log/utils/ansi_color.h>
 #include <log/utils/format_record.h>
+#include <log/utils/handle.h>
 #include <log/utils/storage.h>
 
 #include <cstddef>
@@ -31,11 +30,10 @@
 LCF_LOG_EXPORT
 namespace lcf::log {
 
-LCF_LOG_API int version() noexcept;
 [[nodiscard]] LCF_LOG_API std::expected<LogGuard, std::error_code> configure(const LogOptions & options = {}) noexcept;
 LCF_LOG_API void shutdown() noexcept;
 LCF_LOG_API bool is_configured() noexcept;
-LCF_LOG_API Logger & default_logger();
+LCF_LOG_API Logger default_logger();
 LCF_LOG_API ConsoleSink default_console_sink();
 LCF_LOG_API FileSink default_file_sink(std::size_t index = 0);
 LCF_LOG_API void set_level(Level level) noexcept;

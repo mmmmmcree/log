@@ -1,3 +1,4 @@
+#include <log/error.h>
 #include <log/sinks.h>
 #include <log/utils/storage.h>
 
@@ -8,29 +9,37 @@
 #include <memory>
 #include <memory_resource>
 #include <mutex>
+#include <new>
 #include <utility>
 
-namespace lcf::log {
+namespace lcf::log::details {
 
 namespace {
 
-constexpr platform::ConsoleStream to_platform_stream(ConsoleTarget target) noexcept;
-Theme resolve_theme(const ConsoleSinkOptions & console_options);
-FormatOptions resolve_format(const ConsoleSinkOptions & console_options);
+constexpr platform::ConsoleStream to_platform_stream(ConsoleTarget target) noexcept
+{
+    if (target == ConsoleTarget::eStderr) { return platform::ConsoleStream::eStderr; }
+    return platform::ConsoleStream::eStdout;
+}
+
+template <typename T>
+const T * resolve_optional_ptr(const std::optional<T> & primary, const T * fallback_p) noexcept
+{
+    if (primary.has_value()) { return std::addressof(*primary); }
+    return fallback_p;
+}
 
 } // namespace
-
-namespace details {
 
 struct ConsoleSinkImpl final : SinkBase
 {
 public:
-    ConsoleSinkImpl(const ConsoleSinkOptions & console_options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
+    ConsoleSinkImpl(const ConsoleSinkOptions & console_options, const Theme * fallback_theme_p, const FormatOptions * fallback_format_p, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource) :
         m_resource(resource),
         m_filter(console_options.getLevel()),
         m_stream(to_platform_stream(console_options.getTarget())),
-        m_buffers(resolve_format(console_options), max_message_bytes, max_line_bytes, resource),
-        m_theme(resolve_theme(console_options), resource),
+        m_buffers(resolve_optional_ptr(console_options.getFormat(), fallback_format_p), false, max_message_bytes, max_line_bytes, resource),
+        m_theme(PmrTheme::from_optional(resolve_optional_ptr(console_options.getTheme(), fallback_theme_p), resource)),
         m_color_mode(std::to_underlying(console_options.getColorMode()))
     {
         this->updateColorStateLocked();
@@ -64,7 +73,7 @@ public:
         std::scoped_lock lock {m_mutex};
         m_theme = PmrTheme {theme, m_resource};
     }
-    Theme getTheme() const
+    Theme copyTheme() const
     {
         std::scoped_lock lock {m_mutex};
         return m_theme.toTheme();
@@ -74,12 +83,12 @@ public:
         std::scoped_lock lock {m_mutex};
         m_buffers.setFormat(format_options, m_resource);
     }
-    FormatOptions getFormat() const
+    FormatOptions copyFormat() const
     {
         std::scoped_lock lock {m_mutex};
         return m_buffers.toFormatOptions();
     }
-    void setColorMode(ColorMode mode)
+    void setColorMode(ColorMode mode) noexcept
     {
         std::scoped_lock lock {m_mutex};
         m_color_mode.store(std::to_underlying(mode), std::memory_order_relaxed);
@@ -109,34 +118,68 @@ private:
     std::atomic<bool> m_color_enabled {false};
 };
 
-template <>
-StorageRequirements storage_requirements_of<ConsoleSinkImpl>(const ConsoleSinkOptions & console_options, std::size_t max_message_bytes, std::size_t max_line_bytes) noexcept
+StorageRequirements console_sink_impl_storage_requirements(
+    const ConsoleSinkOptions & console_options,
+    const Theme * fallback_theme_p,
+    const FormatOptions * fallback_format_p,
+    std::size_t max_message_bytes,
+    std::size_t max_line_bytes) noexcept
 {
-    return storage_requirements_of<ConsoleSinkImpl>()
-        + storage_requirements_of<SinkFormatBuffers>(resolve_format(console_options), max_message_bytes, max_line_bytes)
-        + storage_requirements_of<PmrTheme>(resolve_theme(console_options));
+    const FormatOptions * effective_format_p = resolve_optional_ptr(console_options.getFormat(), fallback_format_p);
+    const Theme * effective_theme_p = resolve_optional_ptr(console_options.getTheme(), fallback_theme_p);
+    return utils::storage_requirements_of<ConsoleSinkImpl>()
+        + sink_format_buffers_storage_requirements(effective_format_p, max_message_bytes, max_line_bytes)
+        + pmr_theme_storage_requirements(effective_theme_p);
 }
 
-ConsoleSink SinkAccess::makeConsolePmr(const ConsoleSinkOptions & console_options, std::size_t max_message_bytes, std::size_t max_line_bytes, std::pmr::memory_resource & resource)
+std::expected<utils::SharedHandle<ConsoleSinkImpl *>, std::error_code> make_console_sink_impl(
+    const ConsoleSinkOptions & console_options,
+    const Theme * fallback_theme_p,
+    const FormatOptions * fallback_format_p,
+    std::size_t max_message_bytes,
+    std::size_t max_line_bytes,
+    std::pmr::memory_resource & resource) noexcept
 {
-    std::pmr::polymorphic_allocator<ConsoleSinkImpl> allocator {std::addressof(resource)};
-    return ConsoleSink {SharedHandle<ConsoleSinkImpl>::adopt(
-        allocator.new_object<ConsoleSinkImpl>(console_options, max_message_bytes, max_line_bytes, resource))};
+    try {
+        std::pmr::polymorphic_allocator<ConsoleSinkImpl> allocator {std::addressof(resource)};
+        return utils::SharedHandle<ConsoleSinkImpl *>::adopt(allocator.new_object<ConsoleSinkImpl>(
+            console_options, fallback_theme_p, fallback_format_p, max_message_bytes, max_line_bytes, resource));
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(make_error_code(errc::out_of_memory));
+    } catch (...) {
+        return std::unexpected(make_error_code(errc::unexpected_exception));
+    }
 }
 
-} // namespace details
+} // namespace lcf::log::details
 
-void SharedHandleTraits<details::ConsoleSinkImpl>::addRef(details::ConsoleSinkImpl * impl_p) noexcept
+namespace lcf::log::utils {
+
+void shared_handle_traits<log::details::ConsoleSinkImpl *>::retain(log::details::ConsoleSinkImpl * impl_p) noexcept
 {
-    if (impl_p) { impl_p->addRef(); }
+    if (impl_p) { impl_p->retain(); }
 }
 
-void SharedHandleTraits<details::ConsoleSinkImpl>::release(details::ConsoleSinkImpl * impl_p) noexcept
+void shared_handle_traits<log::details::ConsoleSinkImpl *>::release(log::details::ConsoleSinkImpl * impl_p) noexcept
 {
     if (impl_p) { impl_p->release(); }
 }
 
-AnySink ConsoleSink::toAnySink() const noexcept { return AnySink {SharedHandle<details::SinkBase>::retain(m_impl_sh.get())}; }
+namespace details {
+
+StorageRequirements console_sink_storage_requirements(const ConsoleSinkOptions & console_options) noexcept
+{
+    return log::details::console_sink_impl_storage_requirements(
+        console_options, nullptr, nullptr, config::k_default_max_message_bytes, config::k_default_max_line_bytes);
+}
+
+} // namespace details
+
+} // namespace lcf::log::utils
+
+namespace lcf::log {
+
+AnySink ConsoleSink::toAnySink() const noexcept { return AnySink {m_impl_sh}; }
 void ConsoleSink::write(const Record & record) { if (m_impl_sh) { m_impl_sh->write(record); } }
 void ConsoleSink::flush() { if (m_impl_sh) { m_impl_sh->flush(); } }
 void ConsoleSink::setLevel(Level level) noexcept { if (m_impl_sh) { m_impl_sh->setLevel(level); } }
@@ -147,18 +190,18 @@ Level ConsoleSink::getLevel() const noexcept
 }
 bool ConsoleSink::shouldLog(Level level) const noexcept { return m_impl_sh and m_impl_sh->shouldLog(level); }
 void ConsoleSink::setTheme(Theme theme) { if (m_impl_sh) { m_impl_sh->setTheme(theme); } }
-Theme ConsoleSink::getTheme() const
+Theme ConsoleSink::copyTheme() const
 {
     if (not m_impl_sh) { return Theme::make_default(); }
-    return m_impl_sh->getTheme();
+    return m_impl_sh->copyTheme();
 }
 void ConsoleSink::setFormat(FormatOptions format_options) { if (m_impl_sh) { m_impl_sh->setFormat(format_options); } }
-FormatOptions ConsoleSink::getFormat() const
+FormatOptions ConsoleSink::copyFormat() const
 {
     if (not m_impl_sh) { return FormatOptions::make_default(); }
-    return m_impl_sh->getFormat();
+    return m_impl_sh->copyFormat();
 }
-void ConsoleSink::setColorMode(ColorMode mode) { if (m_impl_sh) { m_impl_sh->setColorMode(mode); } }
+void ConsoleSink::setColorMode(ColorMode mode) noexcept { if (m_impl_sh) { m_impl_sh->setColorMode(mode); } }
 ColorMode ConsoleSink::getColorMode() const noexcept
 {
     if (not m_impl_sh) { return ColorMode::eNever; }
@@ -166,38 +209,12 @@ ColorMode ConsoleSink::getColorMode() const noexcept
 }
 bool ConsoleSink::isColorEnabled() const noexcept { return m_impl_sh and m_impl_sh->isColorEnabled(); }
 
-ConsoleSink make_console_sink(const ConsoleSinkOptions & options, std::pmr::memory_resource & resource)
+std::expected<ConsoleSink, std::error_code> make_console_sink(const ConsoleSinkOptions & options, std::pmr::memory_resource & resource) noexcept
 {
-    return details::SinkAccess::makeConsolePmr(options, config::k_default_max_message_bytes, config::k_default_max_line_bytes, resource);
+    auto expected_impl_sh = details::make_console_sink_impl(
+        options, nullptr, nullptr, config::k_default_max_message_bytes, config::k_default_max_line_bytes, resource);
+    if (not expected_impl_sh) { return std::unexpected(expected_impl_sh.error()); }
+    return ConsoleSink {std::move(*expected_impl_sh)};
 }
-
-template <>
-StorageRequirements storage_requirements_of<ConsoleSink>(const ConsoleSinkOptions & console_options) noexcept
-{
-    return details::storage_requirements_of<details::ConsoleSinkImpl>(
-        console_options, config::k_default_max_message_bytes, config::k_default_max_line_bytes);
-}
-
-namespace {
-
-constexpr platform::ConsoleStream to_platform_stream(ConsoleTarget target) noexcept
-{
-    if (target == ConsoleTarget::eStderr) { return platform::ConsoleStream::eStderr; }
-    return platform::ConsoleStream::eStdout;
-}
-
-Theme resolve_theme(const ConsoleSinkOptions & console_options)
-{
-    if (console_options.hasCustomTheme()) { return *console_options.getTheme(); }
-    return Theme::make_default();
-}
-
-FormatOptions resolve_format(const ConsoleSinkOptions & console_options)
-{
-    if (console_options.hasCustomFormat()) { return *console_options.getFormat(); }
-    return FormatOptions::make_default();
-}
-
-} // namespace
 
 } // namespace lcf::log

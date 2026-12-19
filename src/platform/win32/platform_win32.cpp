@@ -1,10 +1,18 @@
+#include <log/error.h>
+
+#include "internal/BoundedWriter.h"
 #include "platform/platform.h"
 
+#include <share.h>
 #include <windows.h>
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
+#include <cstdio>
 #include <ctime>
+#include <filesystem>
+#include <new>
 #include <string>
 
 #ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
@@ -15,8 +23,18 @@ namespace lcf::log::platform {
 
 namespace {
 
+constexpr std::size_t k_env_buffer_capacity = 256u;
+constexpr std::size_t k_stack_wide_capacity = 4096u;
+
+struct EnvWideValue
+{
+    std::wstring_view m_text {};
+    bool m_is_set = false;
+};
+
 HANDLE resolve_handle(ConsoleStream stream) noexcept;
-std::wstring get_env_wide(const wchar_t * env_name_p) noexcept;
+template <std::size_t N>
+EnvWideValue get_env_wide(const wchar_t * env_name_p, std::array<wchar_t, N> & buffer) noexcept;
 bool is_win10_truecolor_build() noexcept;
 void write_bytes_all(HANDLE handle, std::string_view utf8_bytes) noexcept;
 void write_wide_all(HANDLE handle, std::wstring_view wide_text) noexcept;
@@ -31,12 +49,14 @@ ConsoleCapabilities probe_console(ConsoleStream stream) noexcept
     DWORD original_mode = 0;
     if (GetFileType(handle) != FILE_TYPE_CHAR or not GetConsoleMode(handle, &original_mode)) { return capabilities; }
     capabilities.m_is_interactive = true;
-    if (not get_env_wide(L"NO_COLOR").empty() or get_env_wide(L"TERM") == L"dumb") { return capabilities; }
+    std::array<wchar_t, k_env_buffer_capacity> env_buffer {};
+    if (get_env_wide(L"NO_COLOR", env_buffer).m_is_set or get_env_wide(L"TERM", env_buffer).m_text == L"dumb") { return capabilities; }
     if (not SetConsoleMode(handle, original_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING)) { return capabilities; }
     SetConsoleMode(handle, original_mode);
     capabilities.m_supports_ansi = true;
-    const std::wstring colorterm = get_env_wide(L"COLORTERM");
-    capabilities.m_supports_truecolor = (colorterm == L"truecolor" or colorterm == L"24bit" or not get_env_wide(L"WT_SESSION").empty() or is_win10_truecolor_build());
+    const EnvWideValue colorterm = get_env_wide(L"COLORTERM", env_buffer);
+    const bool has_truecolor_env = (colorterm.m_text == L"truecolor" or colorterm.m_text == L"24bit");
+    capabilities.m_supports_truecolor = (has_truecolor_env or get_env_wide(L"WT_SESSION", env_buffer).m_is_set or is_win10_truecolor_build());
     return capabilities;
 }
 
@@ -50,20 +70,25 @@ void write_console(ConsoleStream stream, std::string_view utf8_text, bool enable
     if (not is_console) { write_bytes_all(handle, utf8_text); return; }
     // WriteConsoleW bypasses legacy console codepage issues (e.g. CP936 GBK in PowerShell 5.1)
     // while processing ANSI/VT sequences natively when ENABLE_VIRTUAL_TERMINAL_PROCESSING is active.
-    const int utf8_length = static_cast<int>(utf8_text.size());
-    const int wide_length = MultiByteToWideChar(CP_UTF8, 0, utf8_text.data(), utf8_length, nullptr, 0);
-    if (wide_length <= 0) { write_bytes_all(handle, utf8_text); return; }
     const bool mode_changed = enable_vt and ((original_mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) == 0);
     if (mode_changed) { SetConsoleMode(handle, original_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING); }
-    constexpr int k_stack_wide_capacity = 4096;
-    if (wide_length <= k_stack_wide_capacity) {
-        std::array<wchar_t, k_stack_wide_capacity> stack_wide_buffer {};
-        MultiByteToWideChar(CP_UTF8, 0, utf8_text.data(), utf8_length, stack_wide_buffer.data(), wide_length);
-        write_wide_all(handle, std::wstring_view {stack_wide_buffer.data(), static_cast<std::size_t>(wide_length)});
-    } else {
-        std::wstring wide_buffer(static_cast<std::size_t>(wide_length), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, utf8_text.data(), utf8_length, wide_buffer.data(), wide_length);
-        write_wide_all(handle, wide_buffer);
+    std::array<wchar_t, k_stack_wide_capacity> stack_wide_buffer {};
+    std::size_t offset = 0u;
+    while (offset < utf8_text.size()) {
+        std::size_t chunk_len = std::min(utf8_text.size() - offset, k_stack_wide_capacity);
+        if (offset + chunk_len < utf8_text.size()) {
+            const std::size_t trimmed_len = details::utf8_trimmed_length(utf8_text.substr(offset, chunk_len));
+            if (trimmed_len > 0u) { chunk_len = trimmed_len; }
+        }
+        const std::string_view chunk = utf8_text.substr(offset, chunk_len);
+        const int wide_length = MultiByteToWideChar(
+            CP_UTF8, 0, chunk.data(), static_cast<int>(chunk.size()), stack_wide_buffer.data(), static_cast<int>(stack_wide_buffer.size()));
+        if (wide_length > 0) {
+            write_wide_all(handle, std::wstring_view {stack_wide_buffer.data(), static_cast<std::size_t>(wide_length)});
+        } else {
+            write_bytes_all(handle, chunk);
+        }
+        offset += chunk_len;
     }
     if (mode_changed) { SetConsoleMode(handle, original_mode); }
 }
@@ -100,6 +125,36 @@ LocalDateTime to_local_time(std::chrono::system_clock::time_point timestamp) noe
     };
 }
 
+std::expected<std::FILE *, std::error_code> open_file_utf8(std::string_view utf8_path, bool truncate) noexcept
+{
+    try {
+        std::u8string u8_path(utf8_path.size(), u8'\0');
+        std::ranges::transform(utf8_path, u8_path.begin(), [](char ch) noexcept { return static_cast<char8_t>(static_cast<unsigned char>(ch)); });
+        const std::filesystem::path fs_path {std::move(u8_path)};
+        if (const std::filesystem::path parent_path = fs_path.parent_path(); not parent_path.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(parent_path, ec);
+            if (ec) { return std::unexpected(ec); }
+        }
+        // _wfsopen with _SH_DENYNO allows concurrent readers while the log file remains open.
+        const wchar_t * open_mode_p = L"ab";
+        if (truncate) { open_mode_p = L"wb"; }
+        errno = 0;
+        std::FILE * file_p = ::_wfsopen(fs_path.c_str(), open_mode_p, _SH_DENYNO);
+        if (file_p == nullptr) {
+            if (const int open_errno = errno; open_errno != 0) {
+                return std::unexpected(std::error_code {open_errno, std::generic_category()});
+            }
+            return std::unexpected(make_error_code(errc::file_open_failed));
+        }
+        return file_p;
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(make_error_code(errc::out_of_memory));
+    } catch (...) {
+        return std::unexpected(make_error_code(errc::unexpected_exception));
+    }
+}
+
 namespace {
 
 HANDLE resolve_handle(ConsoleStream stream) noexcept
@@ -108,13 +163,13 @@ HANDLE resolve_handle(ConsoleStream stream) noexcept
     return GetStdHandle(STD_OUTPUT_HANDLE);
 }
 
-std::wstring get_env_wide(const wchar_t * env_name_p) noexcept
+template <std::size_t N>
+EnvWideValue get_env_wide(const wchar_t * env_name_p, std::array<wchar_t, N> & buffer) noexcept
 {
-    const DWORD length = GetEnvironmentVariableW(env_name_p, nullptr, 0);
-    if (length <= 1) { return {}; }
-    std::wstring value(length - 1, L'\0');
-    GetEnvironmentVariableW(env_name_p, value.data(), length);
-    return value;
+    const DWORD length = GetEnvironmentVariableW(env_name_p, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (length == 0u) { return {}; }
+    if (length < buffer.size()) { return {std::wstring_view {buffer.data(), static_cast<std::size_t>(length)}, true}; }
+    return {{}, true};
 }
 
 bool is_win10_truecolor_build() noexcept
@@ -122,11 +177,11 @@ bool is_win10_truecolor_build() noexcept
     HMODULE ntdll_module = GetModuleHandleW(L"ntdll.dll");
     if (not ntdll_module) { return false; }
     using RtlGetVersionFn = LONG(WINAPI *)(OSVERSIONINFOW *);
-    auto rtl_get_version_fn = reinterpret_cast<RtlGetVersionFn>(reinterpret_cast<void *>(GetProcAddress(ntdll_module, "RtlGetVersion")));
-    if (not rtl_get_version_fn) { return false; }
+    auto rtl_get_version_f = reinterpret_cast<RtlGetVersionFn>(reinterpret_cast<void *>(GetProcAddress(ntdll_module, "RtlGetVersion")));
+    if (not rtl_get_version_f) { return false; }
     OSVERSIONINFOW version_info {};
     version_info.dwOSVersionInfoSize = sizeof(version_info);
-    if (rtl_get_version_fn(&version_info) != 0) { return false; }
+    if (rtl_get_version_f(&version_info) != 0) { return false; }
     // Windows 10 1703 (Build 14931) introduced native 24-bit TrueColor VT sequences.
     return (version_info.dwMajorVersion > 10) or (version_info.dwMajorVersion == 10 and version_info.dwBuildNumber >= 14931);
 }

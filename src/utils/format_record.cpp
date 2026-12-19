@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <format>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -19,20 +20,13 @@ namespace {
 namespace stdr = std::ranges;
 namespace stdv = std::views;
 
-struct ThemeView
+struct ThemeFields
 {
-    std::span<const Rgb> levelPalette(Level level) const noexcept { return m_level_palette_fn(m_owner_p, level); }
-    std::span<const Rgb> sectionPalette(SectionKind kind) const noexcept { return m_section_palette_fn(m_owner_p, kind); }
-
-    Rgb m_muted_color;
-    Rgb m_text_color;
-    bool m_use_default_text_color;
-    bool m_rainbow_quoted_strings;
-    std::span<const Rgb> m_rainbow_palette;
-    std::span<const Rgb> m_accent_palette;
-    const void * m_owner_p;
-    std::span<const Rgb> (*m_level_palette_fn)(const void *, Level) noexcept;
-    std::span<const Rgb> (*m_section_palette_fn)(const void *, SectionKind) noexcept;
+    Rgb m_muted_color {};
+    std::optional<Rgb> m_text_color {};
+    bool m_rainbow_quoted_strings = false;
+    std::span<const Rgb> m_rainbow_palette {};
+    std::span<const Rgb> m_accent_palette {};
 };
 
 struct SectionFields
@@ -45,20 +39,13 @@ struct SectionFields
     bool m_bold;
 };
 
-struct SectionSpanView
-{
-    SectionFields at(std::size_t index, Level level) const noexcept { return m_at_fn(m_data_p, index, level); }
+ThemeFields get_theme_fields(const Theme & theme) noexcept;
+ThemeFields get_theme_fields(const details::PmrTheme & theme) noexcept;
+SectionFields get_section_fields(const SectionOptions & section_options, Level level) noexcept;
+SectionFields get_section_fields(const details::PmrSectionOptions & section_options, Level level) noexcept;
 
-    const void * m_data_p = nullptr;
-    std::size_t m_count = 0;
-    SectionFields (*m_at_fn)(const void *, std::size_t, Level) noexcept = nullptr;
-};
-
-ThemeView make_theme_view(const Theme & theme) noexcept;
-ThemeView make_theme_view(const details::PmrTheme & theme) noexcept;
-SectionSpanView make_section_view(std::span<const SectionOptions> sections) noexcept;
-SectionSpanView make_section_view(std::span<const details::PmrSectionOptions> sections) noexcept;
-std::string_view render_record_into(const Record & record, std::string_view separator, SectionSpanView section_view, const ThemeView * theme_view_p, std::span<char> line_buffer, std::span<char> section_buffer) noexcept;
+template <typename ThemeT, typename SectionT>
+std::string_view render_record_into(const Record & record, std::string_view separator, std::span<const SectionT> sections, const ThemeT * theme_p, std::span<char> line_buffer, std::span<char> section_buffer) noexcept;
 
 } // namespace
 
@@ -66,22 +53,23 @@ namespace details {
 
 std::string_view format_record_plain_into(const Record & record, const PmrFormatOptions & format_options, std::span<char> line_buffer, std::span<char> section_buffer) noexcept
 {
-    return render_record_into(record, format_options.m_separator, make_section_view(format_options.m_sections), nullptr, line_buffer, section_buffer);
+    return render_record_into<PmrTheme, PmrSectionOptions>(record, format_options.m_separator, format_options.m_sections, nullptr, line_buffer, section_buffer);
 }
 
 std::string_view format_record_ansi_into(const Record & record, const PmrFormatOptions & format_options, const PmrTheme & theme, std::span<char> line_buffer, std::span<char> section_buffer) noexcept
 {
-    const ThemeView theme_view = make_theme_view(theme);
-    return render_record_into(record, format_options.m_separator, make_section_view(format_options.m_sections), &theme_view, line_buffer, section_buffer);
+    return render_record_into<PmrTheme, PmrSectionOptions>(record, format_options.m_separator, format_options.m_sections, &theme, line_buffer, section_buffer);
 }
 
 } // namespace details
 
+namespace utils {
+
 std::string format_record_plain(const Record & record, const FormatOptions & format_options)
 {
-    std::string line_buffer(std::max<std::size_t>(config::k_default_max_message_bytes, record.m_message.size() + details::k_section_extra_bytes), '\0');
-    std::string section_buffer(std::max<std::size_t>(details::k_section_extra_bytes, record.m_message.size() + 128u), '\0');
-    const std::string_view rendered_line = render_record_into(record, format_options.getSeparator(), make_section_view(format_options.getSections()), nullptr, line_buffer, section_buffer);
+    std::string line_buffer(std::max<std::size_t>(config::k_default_max_message_bytes, record.m_message.size() + log::details::k_section_extra_bytes), '\0');
+    std::string section_buffer(std::max<std::size_t>(log::details::k_section_extra_bytes, record.m_message.size() + 128u), '\0');
+    const std::string_view rendered_line = render_record_into<Theme, SectionOptions>(record, format_options.getSeparator(), format_options.getSections(), nullptr, line_buffer, section_buffer);
     line_buffer.resize(rendered_line.size());
     return line_buffer;
 }
@@ -89,12 +77,13 @@ std::string format_record_plain(const Record & record, const FormatOptions & for
 std::string format_record_ansi(const Record & record, const FormatOptions & format_options, const Theme & theme)
 {
     std::string line_buffer(std::max<std::size_t>(config::k_default_max_line_bytes, record.m_message.size() * 24u + config::k_default_max_message_bytes), '\0');
-    std::string section_buffer(std::max<std::size_t>(details::k_section_extra_bytes, record.m_message.size() + 128u), '\0');
-    const ThemeView theme_view = make_theme_view(theme);
-    const std::string_view rendered_line = render_record_into(record, format_options.getSeparator(), make_section_view(format_options.getSections()), &theme_view, line_buffer, section_buffer);
+    std::string section_buffer(std::max<std::size_t>(log::details::k_section_extra_bytes, record.m_message.size() + 128u), '\0');
+    const std::string_view rendered_line = render_record_into<Theme, SectionOptions>(record, format_options.getSeparator(), format_options.getSections(), &theme, line_buffer, section_buffer);
     line_buffer.resize(rendered_line.size());
     return line_buffer;
 }
+
+} // namespace utils
 
 namespace {
 
@@ -110,7 +99,7 @@ constexpr std::string_view basename_of(const char * file_path_p) noexcept
 // Bit-pack 0..2-byte token into (len << 16) | c0 | (c1 << 8); length prevents "" vs "\0" collisions.
 constexpr std::uint32_t pack_time_token(std::string_view token) noexcept
 {
-    if (token.size() > 2u) { return 0xFFFFFFFFu; }
+    if (token.size() > 2u) { return std::numeric_limits<std::uint32_t>::max(); }
     std::uint32_t packed_key = static_cast<std::uint32_t>(token.size()) << 16u;
     for (const std::size_t index : stdv::iota(std::size_t {0u}, token.size())) {
         packed_key |= static_cast<std::uint32_t>(static_cast<unsigned char>(token[index])) << (static_cast<unsigned>(index) * 8u);
@@ -121,17 +110,17 @@ constexpr std::uint32_t pack_time_token(std::string_view token) noexcept
 void append_iso_timestamp(details::BoundedWriter & writer, const platform::LocalDateTime & local_time) noexcept
 {
     writer.appendUint(static_cast<std::uint64_t>(local_time.m_year), 4u);
-    writer.push_back('-');
+    writer.pushBack('-');
     writer.appendUint(static_cast<std::uint64_t>(local_time.m_month), 2u);
-    writer.push_back('-');
+    writer.pushBack('-');
     writer.appendUint(static_cast<std::uint64_t>(local_time.m_day), 2u);
-    writer.push_back(' ');
+    writer.pushBack(' ');
     writer.appendUint(static_cast<std::uint64_t>(local_time.m_hour), 2u);
-    writer.push_back(':');
+    writer.pushBack(':');
     writer.appendUint(static_cast<std::uint64_t>(local_time.m_minute), 2u);
-    writer.push_back(':');
+    writer.pushBack(':');
     writer.appendUint(static_cast<std::uint64_t>(local_time.m_second), 2u);
-    writer.push_back('.');
+    writer.pushBack('.');
     writer.appendUint(static_cast<std::uint64_t>(local_time.m_millisecond), 3u);
 }
 
@@ -160,14 +149,14 @@ std::string_view render_timestamp_into(details::BoundedWriter & writer, std::str
         const char ch = pattern[pos];
         const bool is_escaped_brace = (ch == '{' or ch == '}') and pos + 1u < pattern.size() and pattern[pos + 1u] == ch;
         if (is_escaped_brace) {
-            writer.push_back(ch);
+            writer.pushBack(ch);
             pos += 2u;
             continue;
         }
         std::size_t close_pos = std::string_view::npos;
         if (ch == '{') { close_pos = pattern.find('}', pos + 1u); }
         if (close_pos == std::string_view::npos) {
-            writer.push_back(ch);
+            writer.pushBack(ch);
             ++pos;
             continue;
         }
@@ -184,10 +173,10 @@ std::string_view safe_vformat_into(details::BoundedWriter & writer, std::string_
     std::string_view active_pattern = pattern;
     if (active_pattern.empty()) { active_pattern = fallback_pattern; }
     try {
-        std::vformat_to(details::BoundedWriterIterator {&writer}, active_pattern, args);
+        std::vformat_to(details::BoundedWriterIterator {writer}, active_pattern, args);
     } catch (...) {
         writer.reset();
-        try { std::vformat_to(details::BoundedWriterIterator {&writer}, fallback_pattern, args); }
+        try { std::vformat_to(details::BoundedWriterIterator {writer}, fallback_pattern, args); }
         catch (...) { writer.reset(); }
     }
     writer.trimToUtf8Boundary();
@@ -201,7 +190,7 @@ std::string_view render_thread_id_into(details::BoundedWriter & writer, std::str
     if (format_pattern.empty() or format_pattern == default_format) {
         writer.append("[tid:");
         writer.appendUint(thread_id);
-        writer.push_back(']');
+        writer.pushBack(']');
         return writer.view();
     }
     return safe_vformat_into(writer, format_pattern, default_format, std::make_format_args(thread_id));
@@ -212,9 +201,9 @@ std::string_view render_logger_name_into(details::BoundedWriter & writer, std::s
     if (logger_name.empty()) { return {}; }
     const std::string_view default_format = SectionOptions::default_format_for(SectionKind::eLoggerName);
     if (format_pattern.empty() or format_pattern == default_format) {
-        writer.push_back('[');
+        writer.pushBack('[');
         writer.append(logger_name);
-        writer.push_back(']');
+        writer.pushBack(']');
         writer.trimToUtf8Boundary();
         return writer.view();
     }
@@ -226,10 +215,10 @@ std::string_view render_level_into(details::BoundedWriter & writer, std::string_
     const std::string_view full_name = level_name(level);
     const std::string_view default_format = SectionOptions::default_format_for(SectionKind::eLevel);
     if (format_pattern.empty() or format_pattern == default_format) {
-        writer.push_back('[');
+        writer.pushBack('[');
         writer.append(full_name);
         if (full_name.size() < 5u) { writer.appendRepeat(' ', 5u - full_name.size()); }
-        writer.push_back(']');
+        writer.pushBack(']');
         return writer.view();
     }
     const std::string_view short_name = level_short_name(level);
@@ -249,11 +238,11 @@ std::string_view render_source_location_into(details::BoundedWriter & writer, st
     const auto line_number = location.line();
     const std::string_view default_format = SectionOptions::default_format_for(SectionKind::eSourceLocation);
     if (format_pattern.empty() or format_pattern == default_format) {
-        writer.push_back('(');
+        writer.pushBack('(');
         writer.append(file_name);
-        writer.push_back(':');
+        writer.pushBack(':');
         writer.appendUint(static_cast<std::uint64_t>(line_number));
-        writer.push_back(')');
+        writer.pushBack(')');
         writer.trimToUtf8Boundary();
         return writer.view();
     }
@@ -333,72 +322,76 @@ std::optional<Rgb> first_color_of(std::span<const Rgb> palette) noexcept
     return palette.front();
 }
 
-void append_text_with_optional_quoted_rainbow(details::BoundedWriter & writer, std::string_view text, std::optional<Rgb> base_color, bool bold, const ThemeView & theme_view) noexcept
+void append_text_with_optional_quoted_rainbow(details::BoundedWriter & writer, std::string_view text, std::optional<Rgb> base_color, bool bold, const ThemeFields & theme_fields) noexcept
 {
-    if (theme_view.m_rainbow_quoted_strings and not theme_view.m_rainbow_palette.empty()) {
-        append_quoted_rainbow(writer, text, theme_view.m_rainbow_palette, base_color, bold);
+    if (theme_fields.m_rainbow_quoted_strings and not theme_fields.m_rainbow_palette.empty()) {
+        append_quoted_rainbow(writer, text, theme_fields.m_rainbow_palette, base_color, bold);
     } else {
         append_with_optional_color(writer, text, base_color, bold);
     }
 }
 
-std::span<const Rgb> resolve_override_palette(const Record & record, const ThemeView & theme_view) noexcept
+std::span<const Rgb> resolve_override_palette(const Record & record, const ThemeFields & theme_fields) noexcept
 {
     if (not record.m_custom_palette.empty()) { return record.m_custom_palette; }
     switch (record.m_style) {
         case TextStyle::eDefault: { return {}; }
-        case TextStyle::eRainbow: { return theme_view.m_rainbow_palette; }
-        case TextStyle::eAccent: { return theme_view.m_accent_palette; }
+        case TextStyle::eRainbow: { return theme_fields.m_rainbow_palette; }
+        case TextStyle::eAccent: { return theme_fields.m_accent_palette; }
     }
     return {};
 }
 
-void append_auto_message_ansi_to(details::BoundedWriter & writer, std::string_view text, bool bold, const ThemeView & theme_view) noexcept
+template <typename ThemeT>
+void append_auto_message_ansi_to(details::BoundedWriter & writer, std::string_view text, bool bold, const ThemeT & theme, const ThemeFields & theme_fields) noexcept
 {
-    const std::span<const Rgb> message_palette = theme_view.sectionPalette(SectionKind::eMessage);
+    const std::span<const Rgb> message_palette = theme.getSectionPalette(SectionKind::eMessage);
     if (message_palette.size() > 1u) { details::append_gradient_ansi_to(writer, text, message_palette, bold); return; }
     std::optional<Rgb> base_color = first_color_of(message_palette);
-    if (not base_color.has_value() and not theme_view.m_use_default_text_color) { base_color = theme_view.m_text_color; }
-    append_text_with_optional_quoted_rainbow(writer, text, base_color, bold, theme_view);
+    if (not base_color.has_value()) { base_color = theme_fields.m_text_color; }
+    append_text_with_optional_quoted_rainbow(writer, text, base_color, bold, theme_fields);
 }
 
-void append_auto_section_ansi_to(details::BoundedWriter & writer, std::string_view text, Level level, SectionKind kind, bool bold, const ThemeView & theme_view) noexcept
+template <typename ThemeT>
+void append_auto_section_ansi_to(details::BoundedWriter & writer, std::string_view text, Level level, SectionKind kind, bool bold, const ThemeT & theme, const ThemeFields & theme_fields) noexcept
 {
-    if (kind == SectionKind::eLevel) { append_palette_or_plain(writer, text, theme_view.levelPalette(level), bold); return; }
-    const std::span<const Rgb> section_palette = theme_view.sectionPalette(kind);
+    if (kind == SectionKind::eLevel) { append_palette_or_plain(writer, text, theme.getLevelPalette(level), bold); return; }
+    const std::span<const Rgb> section_palette = theme.getSectionPalette(kind);
     if (not section_palette.empty()) { details::append_gradient_ansi_to(writer, text, section_palette, bold); }
-    else { details::append_color_ansi_to(writer, text, theme_view.m_muted_color, bold); }
+    else { details::append_color_ansi_to(writer, text, theme_fields.m_muted_color, bold); }
 }
 
-void append_message_ansi_to(details::BoundedWriter & writer, std::string_view text, const Record & record, SectionColorMode color_mode, std::span<const Rgb> section_palette, bool bold, const ThemeView & theme_view) noexcept
+template <typename ThemeT>
+void append_message_ansi_to(details::BoundedWriter & writer, std::string_view text, const Record & record, SectionColorMode color_mode, std::span<const Rgb> section_palette, bool bold, const ThemeT & theme, const ThemeFields & theme_fields) noexcept
 {
     // Priority: per-call NTTP custom stops > per-call NTTP TextStyle > section color config > Theme default.
-    if (const std::span<const Rgb> override_palette = resolve_override_palette(record, theme_view); not override_palette.empty()) {
+    if (const std::span<const Rgb> override_palette = resolve_override_palette(record, theme_fields); not override_palette.empty()) {
         details::append_gradient_ansi_to(writer, text, override_palette, bold);
         return;
     }
     switch (color_mode) {
-        case SectionColorMode::eAuto: { append_auto_message_ansi_to(writer, text, bold, theme_view); } break;
+        case SectionColorMode::eAuto: { append_auto_message_ansi_to(writer, text, bold, theme, theme_fields); } break;
         case SectionColorMode::eTerminalDefault: { append_bold_plain(writer, text, bold); } break;
-        case SectionColorMode::eSolid: { append_text_with_optional_quoted_rainbow(writer, text, first_color_of(section_palette), bold, theme_view); } break;
+        case SectionColorMode::eSolid: { append_text_with_optional_quoted_rainbow(writer, text, first_color_of(section_palette), bold, theme_fields); } break;
         case SectionColorMode::eGradient: { append_palette_or_plain(writer, text, section_palette, bold); } break;
-        case SectionColorMode::eLevelPalette: { append_palette_or_plain(writer, text, theme_view.levelPalette(record.m_level), bold); } break;
-        case SectionColorMode::eRainbow: { append_palette_or_plain(writer, text, theme_view.m_rainbow_palette, bold); } break;
-        case SectionColorMode::eAccent: { append_palette_or_plain(writer, text, theme_view.m_accent_palette, bold); } break;
+        case SectionColorMode::eLevelPalette: { append_palette_or_plain(writer, text, theme.getLevelPalette(record.m_level), bold); } break;
+        case SectionColorMode::eRainbow: { append_palette_or_plain(writer, text, theme_fields.m_rainbow_palette, bold); } break;
+        case SectionColorMode::eAccent: { append_palette_or_plain(writer, text, theme_fields.m_accent_palette, bold); } break;
     }
 }
 
-void append_section_ansi_to(details::BoundedWriter & writer, std::string_view text, const Record & record, SectionKind kind, SectionColorMode color_mode, std::span<const Rgb> section_palette, bool bold, const ThemeView & theme_view) noexcept
+template <typename ThemeT>
+void append_section_ansi_to(details::BoundedWriter & writer, std::string_view text, const Record & record, SectionKind kind, SectionColorMode color_mode, std::span<const Rgb> section_palette, bool bold, const ThemeT & theme, const ThemeFields & theme_fields) noexcept
 {
-    if (kind == SectionKind::eMessage) { append_message_ansi_to(writer, text, record, color_mode, section_palette, bold, theme_view); return; }
+    if (kind == SectionKind::eMessage) { append_message_ansi_to(writer, text, record, color_mode, section_palette, bold, theme, theme_fields); return; }
     switch (color_mode) {
-        case SectionColorMode::eAuto: { append_auto_section_ansi_to(writer, text, record.m_level, kind, bold, theme_view); } break;
+        case SectionColorMode::eAuto: { append_auto_section_ansi_to(writer, text, record.m_level, kind, bold, theme, theme_fields); } break;
         case SectionColorMode::eTerminalDefault: { append_bold_plain(writer, text, bold); } break;
         case SectionColorMode::eSolid: { append_palette_or_plain(writer, text, section_palette, bold); } break;
         case SectionColorMode::eGradient: { append_palette_or_plain(writer, text, section_palette, bold); } break;
-        case SectionColorMode::eLevelPalette: { append_palette_or_plain(writer, text, theme_view.levelPalette(record.m_level), bold); } break;
-        case SectionColorMode::eRainbow: { append_palette_or_plain(writer, text, theme_view.m_rainbow_palette, bold); } break;
-        case SectionColorMode::eAccent: { append_palette_or_plain(writer, text, theme_view.m_accent_palette, bold); } break;
+        case SectionColorMode::eLevelPalette: { append_palette_or_plain(writer, text, theme.getLevelPalette(record.m_level), bold); } break;
+        case SectionColorMode::eRainbow: { append_palette_or_plain(writer, text, theme_fields.m_rainbow_palette, bold); } break;
+        case SectionColorMode::eAccent: { append_palette_or_plain(writer, text, theme_fields.m_accent_palette, bold); } break;
     }
 }
 
@@ -417,68 +410,37 @@ std::string_view finalize_line_buffer(std::span<char> line_buffer, details::Boun
     return {line_buffer.data(), written_length};
 }
 
-ThemeView make_theme_view(const Theme & theme) noexcept
+ThemeFields get_theme_fields(const Theme & theme) noexcept
 {
-    return ThemeView {
-        .m_muted_color = theme.getMutedColor(),
-        .m_text_color = theme.getTextColor(),
-        .m_use_default_text_color = theme.isUsingDefaultTextColor(),
-        .m_rainbow_quoted_strings = theme.hasRainbowQuotedStrings(),
-        .m_rainbow_palette = theme.getRainbowPalette(),
-        .m_accent_palette = theme.getAccentPalette(),
-        .m_owner_p = &theme,
-        .m_level_palette_fn = [](const void * owner_p, Level level) noexcept { return static_cast<const Theme *>(owner_p)->getLevelPalette(level); },
-        .m_section_palette_fn = [](const void * owner_p, SectionKind kind) noexcept { return static_cast<const Theme *>(owner_p)->getSectionPalette(kind); },
-    };
+    return {theme.getMutedColor(), theme.getTextColor(), theme.hasRainbowQuotedStrings(), theme.getRainbowPalette(), theme.getAccentPalette()};
 }
 
-ThemeView make_theme_view(const details::PmrTheme & theme) noexcept
+ThemeFields get_theme_fields(const details::PmrTheme & theme) noexcept
 {
-    return ThemeView {
-        .m_muted_color = theme.m_muted_color,
-        .m_text_color = theme.m_text_color,
-        .m_use_default_text_color = theme.m_use_default_text_color,
-        .m_rainbow_quoted_strings = theme.m_rainbow_quoted_strings,
-        .m_rainbow_palette = theme.m_rainbow_palette,
-        .m_accent_palette = theme.m_accent_palette,
-        .m_owner_p = &theme,
-        .m_level_palette_fn = [](const void * owner_p, Level level) noexcept { return static_cast<const details::PmrTheme *>(owner_p)->getLevelPalette(level); },
-        .m_section_palette_fn = [](const void * owner_p, SectionKind kind) noexcept { return static_cast<const details::PmrTheme *>(owner_p)->getSectionPalette(kind); },
-    };
+    return {theme.m_muted_color, theme.m_text_color, theme.m_rainbow_quoted_strings, theme.m_rainbow_palette, theme.m_accent_palette};
 }
 
-SectionSpanView make_section_view(std::span<const SectionOptions> sections) noexcept
+SectionFields get_section_fields(const SectionOptions & section_options, Level level) noexcept
 {
-    return SectionSpanView {
-        .m_data_p = sections.data(),
-        .m_count = sections.size(),
-        .m_at_fn = [](const void * data_p, std::size_t index, Level level) noexcept {
-            const SectionOptions & section_options = static_cast<const SectionOptions *>(data_p)[index];
-            return SectionFields {
-                section_options.getKind(), section_options.isEnabled(), section_options.getFormat(),
-                section_options.getColorMode(), section_options.getPalette(), section_options.isBoldFor(level)};
-        },
-    };
+    return {
+        section_options.getKind(), section_options.isEnabled(), section_options.getFormat(),
+        section_options.getColorMode(), section_options.getPalette(), section_options.isBoldFor(level)};
 }
 
-SectionSpanView make_section_view(std::span<const details::PmrSectionOptions> sections) noexcept
+SectionFields get_section_fields(const details::PmrSectionOptions & section_options, Level level) noexcept
 {
-    return SectionSpanView {
-        .m_data_p = sections.data(),
-        .m_count = sections.size(),
-        .m_at_fn = [](const void * data_p, std::size_t index, Level level) noexcept {
-            const details::PmrSectionOptions & section_options = static_cast<const details::PmrSectionOptions *>(data_p)[index];
-            return SectionFields {
-                section_options.m_kind, section_options.isEnabled(), section_options.m_format,
-                section_options.m_color_mode, section_options.m_palette, section_options.isBoldFor(level)};
-        },
-    };
+    return {
+        section_options.m_kind, section_options.isEnabled(), section_options.m_format,
+        section_options.m_color_mode, section_options.m_palette, section_options.isBoldFor(level)};
 }
 
-std::string_view render_record_into(const Record & record, std::string_view separator, SectionSpanView section_view, const ThemeView * theme_view_p, std::span<char> line_buffer, std::span<char> section_buffer) noexcept
+template <typename ThemeT, typename SectionT>
+std::string_view render_record_into(const Record & record, std::string_view separator, std::span<const SectionT> sections, const ThemeT * theme_p, std::span<char> line_buffer, std::span<char> section_buffer) noexcept
 {
     if (line_buffer.empty()) { return {}; }
-    const bool ansi_mode = theme_view_p != nullptr;
+    const bool ansi_mode = theme_p != nullptr;
+    ThemeFields theme_fields {};
+    if (ansi_mode) { theme_fields = get_theme_fields(*theme_p); }
     // Reserve tail bytes for "\n" (plain) or "\x1b[0m\n" (ANSI truncation safety).
     std::size_t reserve_tail = 1u;
     if (ansi_mode) { reserve_tail = 5u; }
@@ -488,15 +450,15 @@ std::string_view render_record_into(const Record & record, std::string_view sepa
     details::BoundedWriter section_writer {section_buffer};
     bool has_emitted = false;
     bool saw_message = false;
-    for (const std::size_t index : stdv::iota(std::size_t {0u}, section_view.m_count)) {
-        const SectionFields section_fields = section_view.at(index, record.m_level);
+    for (const SectionT & section : sections) {
+        const SectionFields section_fields = get_section_fields(section, record.m_level);
         if (section_fields.m_kind == SectionKind::eMessage) { saw_message = true; }
         if (not section_fields.m_enabled) { continue; }
         const std::string_view section_text = render_section_text_into(record, section_fields.m_kind, section_fields.m_format, section_writer);
         if (section_text.empty()) { continue; }
         if (has_emitted and not separator.empty()) { line_writer.append(separator); }
         if (ansi_mode) {
-            append_section_ansi_to(line_writer, section_text, record, section_fields.m_kind, section_fields.m_color_mode, section_fields.m_palette, section_fields.m_bold, *theme_view_p);
+            append_section_ansi_to(line_writer, section_text, record, section_fields.m_kind, section_fields.m_color_mode, section_fields.m_palette, section_fields.m_bold, *theme_p, theme_fields);
         } else {
             line_writer.append(section_text);
         }
@@ -504,7 +466,7 @@ std::string_view render_record_into(const Record & record, std::string_view sepa
     }
     if (not saw_message and not record.m_message.empty()) {
         if (has_emitted and not separator.empty()) { line_writer.append(separator); }
-        if (ansi_mode) { append_message_ansi_to(line_writer, record.m_message, record, SectionColorMode::eAuto, {}, false, *theme_view_p); }
+        if (ansi_mode) { append_message_ansi_to(line_writer, record.m_message, record, SectionColorMode::eAuto, {}, false, *theme_p, theme_fields); }
         else { line_writer.append(record.m_message); }
     }
     return finalize_line_buffer(line_buffer, line_writer, ansi_mode);

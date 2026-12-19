@@ -31,10 +31,10 @@ constexpr unsigned k_utf8_payload_bits = 6u;
 
 Rgb blend_rgb(Rgb lhs, Rgb rhs, double factor) noexcept;
 double wrap_phase_unit(double phase, bool ping_pong) noexcept;
-void emit_solid_to_writer(details::BoundedWriter & writer, std::string_view utf8_text, Rgb color, bool bold) noexcept;
-void emit_gradient_to_writer(details::BoundedWriter & writer, std::string_view utf8_text, std::span<const Rgb> palette_stops, bool bold, double phase_shift, bool wrap) noexcept;
-void emit_solid_to_string(std::string & output_string, std::string_view utf8_text, Rgb color, bool bold);
-void emit_gradient_to_string(std::string & output_string, std::string_view utf8_text, std::span<const Rgb> palette_stops, bool bold, double phase_shift, bool wrap);
+template <typename AppendFn>
+void emit_solid_impl(AppendFn && append_fn, std::string_view utf8_text, Rgb color, bool bold);
+template <typename AppendFn>
+void emit_gradient_impl(AppendFn && append_fn, std::string_view utf8_text, std::span<const Rgb> palette_stops, bool bold, double phase_shift, bool wrap);
 
 } // namespace
 
@@ -42,15 +42,17 @@ namespace details {
 
 void append_color_ansi_to(BoundedWriter & writer, std::string_view utf8_text, Rgb color, bool bold) noexcept
 {
-    emit_solid_to_writer(writer, utf8_text, color, bold);
+    emit_solid_impl([&writer](std::string_view chunk) noexcept { writer.append(chunk); }, utf8_text, color, bold);
 }
 
 void append_gradient_ansi_to(BoundedWriter & writer, std::string_view utf8_text, std::span<const Rgb> palette_stops, bool bold, double phase_shift, bool wrap) noexcept
 {
-    emit_gradient_to_writer(writer, utf8_text, palette_stops, bold, phase_shift, wrap);
+    emit_gradient_impl([&writer](std::string_view chunk) noexcept { writer.append(chunk); }, utf8_text, palette_stops, bold, phase_shift, wrap);
 }
 
 } // namespace details
+
+namespace utils {
 
 Rgb sample_palette(std::span<const Rgb> palette_stops, double position, bool wrap) noexcept
 {
@@ -68,7 +70,7 @@ std::string apply_color_ansi(std::string_view utf8_text, Rgb color, bool bold)
     if (utf8_text.empty()) { return {}; }
     std::string ansi_text;
     ansi_text.reserve(utf8_text.size() + 28u);
-    emit_solid_to_string(ansi_text, utf8_text, color, bold);
+    emit_solid_impl([&ansi_text](std::string_view chunk) { ansi_text.append(chunk); }, utf8_text, color, bold);
     return ansi_text;
 }
 
@@ -77,9 +79,11 @@ std::string apply_gradient_ansi(std::string_view utf8_text, std::span<const Rgb>
     if (utf8_text.empty()) { return {}; }
     std::string ansi_text;
     ansi_text.reserve(utf8_text.size() * 6u + 32u);
-    emit_gradient_to_string(ansi_text, utf8_text, palette_stops, bold, phase_shift, wrap);
+    emit_gradient_impl([&ansi_text](std::string_view chunk) { ansi_text.append(chunk); }, utf8_text, palette_stops, bold, phase_shift, wrap);
     return ansi_text;
 }
+
+} // namespace utils
 
 namespace {
 
@@ -167,11 +171,11 @@ std::string_view format_sgr_fg(std::array<char, k_sgr_buffer_bytes> & sgr_buffer
     if (bold) { writer.append("\x1b[1;38;2;"); }
     else { writer.append("\x1b[38;2;"); }
     writer.appendUint(color.m_r);
-    writer.push_back(';');
+    writer.pushBack(';');
     writer.appendUint(color.m_g);
-    writer.push_back(';');
+    writer.pushBack(';');
     writer.appendUint(color.m_b);
-    writer.push_back('m');
+    writer.pushBack('m');
     return writer.view();
 }
 
@@ -220,7 +224,7 @@ void emit_gradient_impl(AppendFn && append_fn, std::string_view utf8_text, std::
         }
         double position = column_center / column_denominator;
         if (total_columns <= 2) { position = 0.5; }
-        const Rgb color = sample_palette(palette_stops, position + phase_shift, wrap);
+        const Rgb color = utils::sample_palette(palette_stops, position + phase_shift, wrap);
         if (not has_color or color != last_color) {
             append_fn(format_sgr_fg(sgr_buffer, color, bold));
             last_color = color;
@@ -230,26 +234,6 @@ void emit_gradient_impl(AppendFn && append_fn, std::string_view utf8_text, std::
         append_fn(unit.m_slice);
     }
     if (emitted_any_sgr) { append_fn("\x1b[0m"); }
-}
-
-void emit_solid_to_writer(details::BoundedWriter & writer, std::string_view utf8_text, Rgb color, bool bold) noexcept
-{
-    emit_solid_impl([&writer](std::string_view chunk) noexcept { writer.append(chunk); }, utf8_text, color, bold);
-}
-
-void emit_gradient_to_writer(details::BoundedWriter & writer, std::string_view utf8_text, std::span<const Rgb> palette_stops, bool bold, double phase_shift, bool wrap) noexcept
-{
-    emit_gradient_impl([&writer](std::string_view chunk) noexcept { writer.append(chunk); }, utf8_text, palette_stops, bold, phase_shift, wrap);
-}
-
-void emit_solid_to_string(std::string & output_string, std::string_view utf8_text, Rgb color, bool bold)
-{
-    emit_solid_impl([&output_string](std::string_view chunk) { output_string.append(chunk); }, utf8_text, color, bold);
-}
-
-void emit_gradient_to_string(std::string & output_string, std::string_view utf8_text, std::span<const Rgb> palette_stops, bool bold, double phase_shift, bool wrap)
-{
-    emit_gradient_impl([&output_string](std::string_view chunk) { output_string.append(chunk); }, utf8_text, palette_stops, bold, phase_shift, wrap);
 }
 
 } // namespace

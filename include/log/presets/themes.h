@@ -11,8 +11,7 @@ inline Theme make_neon_prism_theme()
 {
     Theme theme;
     theme.setMutedColor(rgb(0x6E7685))
-        .setTextColor(rgb(0xABB2BF))
-        .setUseDefaultTextColor(true)
+        .clearTextColor()
         .setRainbowQuotedStrings(false)
         .setSectionColor(SectionKind::eTimestamp, rgb(0x54877E))
         .setSectionColor(SectionKind::eThreadId, rgb(0x8E94CC))

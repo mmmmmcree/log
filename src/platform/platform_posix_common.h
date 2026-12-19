@@ -1,12 +1,18 @@
 #pragma once
 
+#include <log/error.h>
+
 #include "platform/platform.h"
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
+#include <new>
+#include <string>
 #include <string_view>
 #include <unistd.h>
 
@@ -100,6 +106,35 @@ inline LocalDateTime to_local_time_common(std::chrono::system_clock::time_point 
         .m_second = local_tm.tm_sec,
         .m_millisecond = static_cast<int>((millisecond_tp - second_tp).count()),
     };
+}
+
+inline std::expected<std::FILE *, std::error_code> open_file_utf8_common(std::string_view utf8_path, bool truncate) noexcept
+{
+    try {
+        std::u8string u8_path(utf8_path.size(), u8'\0');
+        stdr::transform(utf8_path, u8_path.begin(), [](char ch) noexcept { return static_cast<char8_t>(static_cast<unsigned char>(ch)); });
+        const std::filesystem::path fs_path {std::move(u8_path)};
+        if (const std::filesystem::path parent_path = fs_path.parent_path(); not parent_path.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(parent_path, ec);
+            if (ec) { return std::unexpected(ec); }
+        }
+        const char * open_mode_p = "ab";
+        if (truncate) { open_mode_p = "wb"; }
+        errno = 0;
+        std::FILE * file_p = std::fopen(fs_path.c_str(), open_mode_p);
+        if (file_p == nullptr) {
+            if (const int open_errno = errno; open_errno != 0) {
+                return std::unexpected(std::error_code {open_errno, std::generic_category()});
+            }
+            return std::unexpected(make_error_code(errc::file_open_failed));
+        }
+        return file_p;
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(make_error_code(errc::out_of_memory));
+    } catch (...) {
+        return std::unexpected(make_error_code(errc::unexpected_exception));
+    }
 }
 
 } // namespace lcf::log::platform::posix_details

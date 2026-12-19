@@ -88,7 +88,7 @@ inline constexpr TextStyle accent = TextStyle::eAccent;
 
 constexpr bool is_compiled_level(Level level) noexcept
 {
-    return level >= k_compiled_min_level and k_compiled_min_level != Level::eOff;
+    return level < Level::eOff and level >= k_compiled_min_level and k_compiled_min_level != Level::eOff;
 }
 
 constexpr std::size_t level_index(Level level) noexcept

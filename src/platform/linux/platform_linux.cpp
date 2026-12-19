@@ -44,4 +44,9 @@ LocalDateTime to_local_time(std::chrono::system_clock::time_point timestamp) noe
     return posix_details::to_local_time_common(timestamp);
 }
 
+std::expected<std::FILE *, std::error_code> open_file_utf8(std::string_view utf8_path, bool truncate) noexcept
+{
+    return posix_details::open_file_utf8_common(utf8_path, truncate);
+}
+
 } // namespace lcf::log::platform

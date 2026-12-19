@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <span>
 #include <string_view>
 
@@ -31,6 +32,25 @@ constexpr std::size_t utf8_lead_length(std::uint8_t lead_byte) noexcept
     return 1u;
 }
 
+// Return the longest prefix length of text that does not end with a truncated trailing UTF-8 sequence.
+constexpr std::size_t utf8_trimmed_length(std::string_view text) noexcept
+{
+    std::size_t pos = text.size();
+    std::size_t continuation_count = 0u;
+    while (pos > 0u and continuation_count < k_utf8_max_sequence_bytes) {
+        const auto byte = static_cast<std::uint8_t>(text[pos - 1u]);
+        if (is_utf8_continuation(byte)) {
+            --pos;
+            ++continuation_count;
+            continue;
+        }
+        if (continuation_count + 1u < utf8_lead_length(byte)) { return pos - 1u; }
+        return text.size();
+    }
+    if (continuation_count > 0u and pos == 0u) { return 0u; }
+    return text.size();
+}
+
 class BoundedWriter
 {
 public:
@@ -43,7 +63,7 @@ public:
         m_size = 0;
         m_truncated = false;
     }
-    void push_back(char ch) noexcept
+    void pushBack(char ch) noexcept
     {
         if (m_size < m_capacity) { m_data_p[m_size++] = ch; }
         else { m_truncated = true; }
@@ -82,25 +102,13 @@ public:
             value /= k_decimal_base;
         } while (value != 0u and digit_count < digits.size());
         if (digit_count < min_width) { this->appendRepeat(pad_char, min_width - digit_count); }
-        while (digit_count > 0u) { this->push_back(digits[--digit_count]); }
+        while (digit_count > 0u) { this->pushBack(digits[--digit_count]); }
     }
     // Walk back past any incomplete trailing UTF-8 sequence after truncation.
     void trimToUtf8Boundary() noexcept
     {
         if (not m_truncated or m_size == 0u) { return; }
-        std::size_t pos = m_size;
-        std::size_t continuation_count = 0u;
-        while (pos > 0u and continuation_count < k_utf8_max_sequence_bytes) {
-            const auto byte = static_cast<std::uint8_t>(m_data_p[pos - 1u]);
-            if (is_utf8_continuation(byte)) {
-                --pos;
-                ++continuation_count;
-                continue;
-            }
-            if (continuation_count + 1u < utf8_lead_length(byte)) { m_size = pos - 1u; }
-            return;
-        }
-        if (continuation_count > 0u and pos == 0u) { m_size = 0u; }
+        m_size = utf8_trimmed_length(this->view());
     }
 public:
     std::string_view view() const noexcept { return {m_data_p, m_size}; }
@@ -123,19 +131,18 @@ public:
     using reference = void;
     using iterator_category = std::output_iterator_tag;
 public:
-    BoundedWriterIterator() noexcept = default;
-    explicit BoundedWriterIterator(BoundedWriter * writer_p) noexcept : m_writer_p(writer_p) {}
+    explicit BoundedWriterIterator(BoundedWriter & writer) noexcept : m_writer_p(std::addressof(writer)) {}
 public:
     BoundedWriterIterator & operator*() noexcept { return *this; }
     BoundedWriterIterator & operator++() noexcept { return *this; }
     BoundedWriterIterator operator++(int) noexcept { return *this; }
     BoundedWriterIterator & operator=(char ch) noexcept
     {
-        if (m_writer_p) { m_writer_p->push_back(ch); }
+        m_writer_p->pushBack(ch);
         return *this;
     }
 private:
-    BoundedWriter * m_writer_p = nullptr;
+    BoundedWriter * m_writer_p;
 };
 
 static_assert(std::output_iterator<BoundedWriterIterator, char>);

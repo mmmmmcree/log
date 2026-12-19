@@ -1,3 +1,4 @@
+#include <log/error.h>
 #include <log/sinks.h>
 
 #include "internal/runtime_config.h"
@@ -5,11 +6,10 @@
 #include <memory>
 #include <memory_resource>
 #include <mutex>
+#include <new>
 #include <utility>
 
-namespace lcf::log {
-
-namespace details {
+namespace lcf::log::details {
 
 struct CallbackSinkImpl final : SinkBase
 {
@@ -40,26 +40,25 @@ private:
     std::function<void(const Record &)> m_callback {};
 };
 
-CallbackSink SinkAccess::makeCallbackPmr(std::function<void(const Record &)> callback, std::pmr::memory_resource & resource)
+} // namespace lcf::log::details
+
+namespace lcf::log::utils {
+
+void shared_handle_traits<log::details::CallbackSinkImpl *>::retain(log::details::CallbackSinkImpl * impl_p) noexcept
 {
-    std::pmr::polymorphic_allocator<CallbackSinkImpl> allocator {std::addressof(resource)};
-    return CallbackSink {SharedHandle<CallbackSinkImpl>::adopt(
-        allocator.new_object<CallbackSinkImpl>(std::move(callback), resource))};
+    if (impl_p) { impl_p->retain(); }
 }
 
-} // namespace details
-
-void SharedHandleTraits<details::CallbackSinkImpl>::addRef(details::CallbackSinkImpl * impl_p) noexcept
-{
-    if (impl_p) { impl_p->addRef(); }
-}
-
-void SharedHandleTraits<details::CallbackSinkImpl>::release(details::CallbackSinkImpl * impl_p) noexcept
+void shared_handle_traits<log::details::CallbackSinkImpl *>::release(log::details::CallbackSinkImpl * impl_p) noexcept
 {
     if (impl_p) { impl_p->release(); }
 }
 
-AnySink CallbackSink::toAnySink() const noexcept { return AnySink {SharedHandle<details::SinkBase>::retain(m_impl_sh.get())}; }
+} // namespace lcf::log::utils
+
+namespace lcf::log {
+
+AnySink CallbackSink::toAnySink() const noexcept { return AnySink {m_impl_sh}; }
 void CallbackSink::write(const Record & record) { if (m_impl_sh) { m_impl_sh->write(record); } }
 void CallbackSink::flush() { if (m_impl_sh) { m_impl_sh->flush(); } }
 void CallbackSink::setLevel(Level level) noexcept { if (m_impl_sh) { m_impl_sh->setLevel(level); } }
@@ -70,9 +69,17 @@ Level CallbackSink::getLevel() const noexcept
 }
 bool CallbackSink::shouldLog(Level level) const noexcept { return m_impl_sh and m_impl_sh->shouldLog(level); }
 
-CallbackSink make_callback_sink(std::function<void(const Record &)> callback, std::pmr::memory_resource & resource)
+std::expected<CallbackSink, std::error_code> make_callback_sink(std::function<void(const Record &)> callback, std::pmr::memory_resource & resource) noexcept
 {
-    return details::SinkAccess::makeCallbackPmr(std::move(callback), resource);
+    try {
+        std::pmr::polymorphic_allocator<details::CallbackSinkImpl> allocator {std::addressof(resource)};
+        return CallbackSink {utils::SharedHandle<details::CallbackSinkImpl *>::adopt(
+            allocator.new_object<details::CallbackSinkImpl>(std::move(callback), resource))};
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(make_error_code(errc::out_of_memory));
+    } catch (...) {
+        return std::unexpected(make_error_code(errc::unexpected_exception));
+    }
 }
 
 } // namespace lcf::log

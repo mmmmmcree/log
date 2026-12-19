@@ -1,12 +1,12 @@
 #pragma once
 
 #include <log/AnySink.h>
-#include <log/AnyWakeableRef.h>
 #include <log/Theme.h>
 #include <log/config/defaults.h>
 #include <log/config/macros.h>
 #include <log/declarations/enums.h>
 #include <log/declarations/structs.h>
+#include <log/utils/AnyWakeableRef.h>
 
 #include <algorithm>
 #include <array>
@@ -336,9 +336,7 @@ public:
     ConsoleTarget getTarget() const noexcept { return m_target; }
     ColorMode getColorMode() const noexcept { return m_color_mode; }
     Level getLevel() const noexcept { return m_level; }
-    bool hasCustomTheme() const noexcept { return m_theme.has_value(); }
     const std::optional<Theme> & getTheme() const noexcept { return m_theme; }
-    bool hasCustomFormat() const noexcept { return m_format_options.has_value(); }
     const std::optional<FormatOptions> & getFormat() const noexcept { return m_format_options; }
     bool isSectionEnabled(SectionKind kind) const noexcept
     {
@@ -373,7 +371,7 @@ public:
     Self & setFlushOnWrite(bool flush_on_write) noexcept
     {
         if (flush_on_write) { m_flush_level = Level::eTrace; }
-        else { m_flush_level = Level::eOff; }
+        else if (not m_flush_level.has_value() or m_flush_level == Level::eTrace) { m_flush_level = config::k_default_file_flush_level; }
         return *this;
     }
     Self & setFormat(FormatOptions format_options) { m_format_options = std::move(format_options); return *this; }
@@ -392,9 +390,8 @@ public:
     Level getLevel() const noexcept { return m_level; }
     bool isTruncating() const noexcept { return m_truncate; }
     Level getFlushLevel() const noexcept { return m_flush_level.value_or(config::k_default_file_flush_level); }
-    bool hasCustomFlushLevel() const noexcept { return m_flush_level.has_value(); }
+    const std::optional<Level> & getFlushLevelOverride() const noexcept { return m_flush_level; }
     bool isFlushingOnWrite() const noexcept { return this->getFlushLevel() == Level::eTrace; }
-    bool hasCustomFormat() const noexcept { return m_format_options.has_value(); }
     const std::optional<FormatOptions> & getFormat() const noexcept { return m_format_options; }
     bool isSectionEnabled(SectionKind kind) const noexcept
     {
@@ -429,6 +426,7 @@ public:
 public:
     Self & setLoggerName(std::string_view name) { m_logger_name.assign(name); return *this; }
     Self & setLevel(Level level) noexcept { m_level = level; return *this; }
+    // Acts as a flush-level floor across all sinks and as the fallback flush level for file sinks without an override.
     Self & setFlushLevel(Level level) noexcept { m_flush_level = level; return *this; }
     Self & setDispatchMode(DispatchMode mode) noexcept { m_dispatch_mode = mode; return *this; }
     Self & setQueueCapacity(std::size_t capacity) noexcept { m_queue_capacity = capacity; return *this; }
@@ -437,7 +435,7 @@ public:
     Self & setMaxLineBytes(std::size_t bytes) noexcept { m_max_line_bytes = bytes; return *this; }
     Self & setMaxSinkCount(std::size_t count) noexcept { m_max_sink_count = count; return *this; }
     Self & setOverflowPolicy(OverflowPolicy policy) noexcept { m_overflow_policy = policy; return *this; }
-    Self & setWakeTarget(AnyWakeableRef wake_target) noexcept { m_wake_target = wake_target; return *this; }
+    Self & setWakeTarget(utils::AnyWakeableRef wake_target) noexcept { m_wake_target = wake_target; return *this; }
     // Borrowed PMR resource must outlive Logger (or LogGuard / shutdown() for the global logger).
     Self & setMemoryResource(std::pmr::memory_resource & resource) noexcept
     { m_memory_resource_p = std::addressof(resource); return *this; }
@@ -459,7 +457,6 @@ public:
 public:
     std::string_view getLoggerName() const noexcept { return m_logger_name; }
     Level getLevel() const noexcept { return m_level; }
-    bool hasFlushLevel() const noexcept { return m_flush_level.has_value(); }
     const std::optional<Level> & getFlushLevel() const noexcept { return m_flush_level; }
     DispatchMode getDispatchMode() const noexcept { return m_dispatch_mode; }
     std::size_t getQueueCapacity() const noexcept { return m_queue_capacity; }
@@ -468,17 +465,14 @@ public:
     std::size_t getMaxLineBytes() const noexcept { return m_max_line_bytes; }
     std::size_t getMaxSinkCount() const noexcept { return m_max_sink_count; }
     OverflowPolicy getOverflowPolicy() const noexcept { return m_overflow_policy; }
-    AnyWakeableRef getWakeTarget() const noexcept { return m_wake_target; }
+    utils::AnyWakeableRef getWakeTarget() const noexcept { return m_wake_target; }
     std::pmr::memory_resource & getMemoryResource() const noexcept
     {
         if (m_memory_resource_p) { return *m_memory_resource_p; }
         return *std::pmr::get_default_resource();
     }
-    bool hasTheme() const noexcept { return m_theme.has_value(); }
     const std::optional<Theme> & getTheme() const noexcept { return m_theme; }
-    bool hasFormat() const noexcept { return m_format_options.has_value(); }
     const std::optional<FormatOptions> & getFormat() const noexcept { return m_format_options; }
-    bool hasConsole() const noexcept { return m_console_options.has_value(); }
     const std::optional<ConsoleSinkOptions> & getConsoleOptions() const noexcept { return m_console_options; }
     std::span<const FileSinkOptions> getFileOptions() const noexcept { return m_file_options; }
     std::span<const AnySink> getExtraSinks() const noexcept { return m_extra_sinks; }
@@ -493,7 +487,7 @@ private:
     std::size_t m_max_line_bytes = k_default_max_line_bytes;
     std::size_t m_max_sink_count = 0;
     OverflowPolicy m_overflow_policy = config::k_default_overflow_policy;
-    AnyWakeableRef m_wake_target {};
+    utils::AnyWakeableRef m_wake_target {};
     std::pmr::memory_resource * m_memory_resource_p = nullptr;
     std::optional<Theme> m_theme {};
     std::optional<FormatOptions> m_format_options {};

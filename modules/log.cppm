@@ -53,16 +53,11 @@ using lcf::log::presets::make_neon_prism_theme;
 } // namespace presets
 
 using lcf::log::errc;
-using lcf::log::log_category;
+using lcf::log::error_category;
 using lcf::log::make_error_code;
 
 using lcf::log::wakeable_c;
 using lcf::log::sink_c;
-using lcf::log::SharedHandleTraits;
-using lcf::log::SharedHandle;
-using lcf::log::DefaultUniqueHandleTraits;
-using lcf::log::UniqueHandle;
-using lcf::log::AnyWakeableRef;
 using lcf::log::AnySink;
 
 using lcf::log::Level;
@@ -91,8 +86,6 @@ using lcf::log::rgb;
 using lcf::log::ColorStyle;
 using lcf::log::Palette;
 using lcf::log::StorageRequirements;
-using lcf::log::storage_requirements_of;
-using lcf::log::operator+;
 using lcf::log::Record;
 using lcf::log::FormatLocation;
 using lcf::log::ActiveFormatLocation;
@@ -115,13 +108,42 @@ using lcf::log::Logger;
 using lcf::log::make_logger;
 using lcf::log::LogGuard;
 
-using lcf::log::sample_palette;
-using lcf::log::apply_gradient_ansi;
-using lcf::log::apply_color_ansi;
-using lcf::log::format_record_plain;
-using lcf::log::format_record_ansi;
+namespace utils {
+using lcf::log::utils::storage_requirements_of;
 
-using lcf::log::version;
+using lcf::log::utils::adopt_handle_t;
+using lcf::log::utils::retain_handle_t;
+using lcf::log::utils::adopt_handle;
+using lcf::log::utils::retain_handle;
+using lcf::log::utils::handle_c;
+using lcf::log::utils::handle_traits;
+using lcf::log::utils::handle_traits_c;
+using lcf::log::utils::unique_handle_traits;
+using lcf::log::utils::unique_handle_traits_c;
+using lcf::log::utils::shared_handle_traits;
+using lcf::log::utils::shared_handle_traits_c;
+using lcf::log::utils::BorrowedHandle;
+using lcf::log::utils::UniqueHandle;
+using lcf::log::utils::SharedHandle;
+using lcf::log::utils::is_borrowed_handle_v;
+using lcf::log::utils::is_unique_handle_v;
+using lcf::log::utils::is_shared_handle_v;
+using lcf::log::utils::handle_wrapper_c;
+using lcf::log::utils::owning_handle_wrapper_c;
+using lcf::log::utils::operator==;
+using lcf::log::utils::operator<=>;
+using lcf::log::utils::OutHandleProxy;
+using lcf::log::utils::adopt_out_t;
+using lcf::log::utils::adopt_out;
+
+using lcf::log::utils::AnyWakeableRef;
+using lcf::log::utils::sample_palette;
+using lcf::log::utils::apply_gradient_ansi;
+using lcf::log::utils::apply_color_ansi;
+using lcf::log::utils::format_record_plain;
+using lcf::log::utils::format_record_ansi;
+} // namespace utils
+
 using lcf::log::configure;
 using lcf::log::shutdown;
 using lcf::log::is_configured;

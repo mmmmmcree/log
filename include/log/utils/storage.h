@@ -6,7 +6,7 @@
 
 #include <concepts>
 #include <cstddef>
-#include <cstdint>
+#include <limits>
 #include <type_traits>
 
 LCF_LOG_EXPORT
@@ -19,7 +19,10 @@ class FileSinkOptions;
 class LogOptions;
 class Logger;
 
-constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept { return left += right; }
+} // namespace lcf::log
+
+LCF_LOG_EXPORT
+namespace lcf::log::utils {
 
 template <typename Value>
 requires std::is_object_v<Value>
@@ -29,32 +32,16 @@ requires std::is_object_v<Value>
 constexpr StorageRequirements storage_requirements_of(std::size_t count = 1u) noexcept
 {
     if (not count) { return {}; }
-    if (count > SIZE_MAX / sizeof(Value)) { return {SIZE_MAX, alignof(Value)}; }
+    constexpr std::size_t k_max_size = std::numeric_limits<std::size_t>::max();
+    if (count > k_max_size / sizeof(Value)) { return {k_max_size, alignof(Value)}; }
     return {sizeof(Value) * count, alignof(Value)};
 }
 
-template <typename Target>
-requires std::same_as<Target, Logger>
-StorageRequirements storage_requirements_of(const LogOptions & options) noexcept;
-
-template <typename Target>
-requires std::same_as<Target, ConsoleSink>
-StorageRequirements storage_requirements_of(const ConsoleSinkOptions & console_options) noexcept;
-
-template <typename Target>
-requires std::same_as<Target, FileSink>
-StorageRequirements storage_requirements_of(const FileSinkOptions & file_options) noexcept;
-
-template <>
-LCF_LOG_API StorageRequirements storage_requirements_of<Logger>(const LogOptions & options) noexcept;
-
-template <>
-LCF_LOG_API StorageRequirements storage_requirements_of<ConsoleSink>(const ConsoleSinkOptions & console_options) noexcept;
-
-template <>
-LCF_LOG_API StorageRequirements storage_requirements_of<FileSink>(const FileSinkOptions & file_options) noexcept;
-
 namespace details {
+
+LCF_LOG_API StorageRequirements logger_storage_requirements(const LogOptions & options) noexcept;
+LCF_LOG_API StorageRequirements console_sink_storage_requirements(const ConsoleSinkOptions & console_options) noexcept;
+LCF_LOG_API StorageRequirements file_sink_storage_requirements(const FileSinkOptions & file_options) noexcept;
 
 constexpr StorageRequirements container_overhead(std::size_t count) noexcept
 {
@@ -69,4 +56,19 @@ constexpr StorageRequirements container_overhead(std::size_t count) noexcept
 
 } // namespace details
 
-} // namespace lcf::log
+template <typename Target>
+requires std::same_as<std::remove_cv_t<Target>, Logger>
+inline StorageRequirements storage_requirements_of(const LogOptions & options) noexcept
+{ return details::logger_storage_requirements(options); }
+
+template <typename Target>
+requires std::same_as<std::remove_cv_t<Target>, ConsoleSink>
+inline StorageRequirements storage_requirements_of(const ConsoleSinkOptions & console_options) noexcept
+{ return details::console_sink_storage_requirements(console_options); }
+
+template <typename Target>
+requires std::same_as<std::remove_cv_t<Target>, FileSink>
+inline StorageRequirements storage_requirements_of(const FileSinkOptions & file_options) noexcept
+{ return details::file_sink_storage_requirements(file_options); }
+
+} // namespace lcf::log::utils

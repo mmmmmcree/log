@@ -4,7 +4,7 @@
 #include <log/declarations/concepts.h>
 #include <log/declarations/enums.h>
 #include <log/declarations/structs.h>
-#include <log/utils/SharedHandle.h>
+#include <log/utils/handle.h>
 
 #include <atomic>
 #include <concepts>
@@ -29,7 +29,7 @@ struct SinkBase
     virtual bool shouldLog(Level) const noexcept { return true; }
     virtual void destroySelf() noexcept = 0;
 
-    void addRef() noexcept { m_ref_count.fetch_add(1u, std::memory_order_relaxed); }
+    void retain() noexcept { m_ref_count.fetch_add(1u, std::memory_order_relaxed); }
     void release() noexcept
     {
         if (m_ref_count.fetch_sub(1u, std::memory_order_acq_rel) == 1u) {
@@ -71,7 +71,7 @@ struct SinkModel final : SinkBase
 template <typename Ptr>
 struct PointerSinkAdapter
 {
-    using SinkT = typename Ptr::element_type;
+    using SinkT = std::remove_cvref_t<decltype(*std::declval<const Ptr &>())>;
 
     void write(const Record & record) { m_sink_ptr->write(record); }
     void flush() { m_sink_ptr->flush(); }
@@ -88,10 +88,10 @@ struct PointerSinkAdapter
 };
 
 template <sink_c SinkT, typename... Args>
-SharedHandle<SinkBase> make_sink_model(std::pmr::memory_resource & resource, Args &&... args)
+utils::SharedHandle<SinkBase *> make_sink_model(std::pmr::memory_resource & resource, Args &&... args)
 {
     std::pmr::polymorphic_allocator<SinkModel<SinkT>> allocator {std::addressof(resource)};
-    return SharedHandle<SinkBase>::adopt(allocator.template new_object<SinkModel<SinkT>>(resource, std::forward<Args>(args)...));
+    return utils::SharedHandle<SinkBase *>::adopt(allocator.template new_object<SinkModel<SinkT>>(resource, std::forward<Args>(args)...));
 }
 
 } // namespace details
@@ -114,15 +114,15 @@ public:
 
     template <sink_c T>
     requires std::derived_from<T, details::SinkBase>
-    AnySink(SharedHandle<T> sink_sh) noexcept :
-        m_sink_sh(SharedHandle<details::SinkBase>::adopt(sink_sh.detach())) {}
+    AnySink(utils::SharedHandle<T *> sink_sh) noexcept :
+        m_sink_sh(std::move(sink_sh)) {}
 
     template <sink_c T, typename Traits>
-    requires (not (std::derived_from<T, details::SinkBase> and std::same_as<Traits, SharedHandleTraits<T>>))
-    AnySink(SharedHandle<T, Traits> sink_sh, std::pmr::memory_resource & resource = *std::pmr::get_default_resource())
+    requires (not (std::derived_from<T, details::SinkBase> and std::same_as<Traits, utils::shared_handle_traits<T *>>))
+    AnySink(utils::SharedHandle<T *, Traits> sink_sh, std::pmr::memory_resource & resource = *std::pmr::get_default_resource())
     {
         if (not sink_sh) { return; }
-        m_sink_sh = details::make_sink_model<details::PointerSinkAdapter<SharedHandle<T, Traits>>>(resource, std::move(sink_sh));
+        m_sink_sh = details::make_sink_model<details::PointerSinkAdapter<utils::SharedHandle<T *, Traits>>>(resource, std::move(sink_sh));
     }
 
     template <sink_c T>
@@ -146,7 +146,7 @@ public:
     void flush() const { if (m_sink_sh) { m_sink_sh->flush(); } }
     bool shouldLog(Level level) const noexcept { return m_sink_sh and m_sink_sh->shouldLog(level); }
 private:
-    SharedHandle<details::SinkBase> m_sink_sh {};
+    utils::SharedHandle<details::SinkBase *> m_sink_sh {};
 };
 
 static_assert(sink_c<AnySink>);
