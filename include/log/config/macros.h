@@ -1,9 +1,16 @@
 #pragma once
 
-#if defined(LCF_LOG_BUILDING_MODULE)
-    #define LCF_LOG_EXPORT export
+// The module interface overrides this locally after loading standard headers.
+#ifndef LCF_LOG_EXPORT
+#define LCF_LOG_EXPORT
+#endif
+
+#ifndef LCF_LOG_NO_UNIQUE_ADDRESS
+#if defined(_MSC_VER)
+#define LCF_LOG_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
 #else
-    #define LCF_LOG_EXPORT
+#define LCF_LOG_NO_UNIQUE_ADDRESS [[no_unique_address]]
+#endif
 #endif
 
 // Levels strictly below LCF_LOG_ACTIVE_LEVEL compile down to empty no-op functions.
